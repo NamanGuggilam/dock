@@ -17,7 +17,7 @@ enum TileSize: String, Codable, CaseIterable {
 
 /// The built-in tiles, in the order they are drawn.
 enum Widget: String, Codable, CaseIterable {
-    case clock, weather, pomodoro, system, clipboard, awake, shelf
+    case clock, weather, pomodoro, system, clipboard, awake, shelf, trash
     var label: String {
         switch self {
         case .clock: return "Clock"
@@ -27,6 +27,7 @@ enum Widget: String, Codable, CaseIterable {
         case .clipboard: return "Clipboard"
         case .awake: return "Keep awake"
         case .shelf: return "File shelf"
+        case .trash: return "Trash"
         }
     }
 }
@@ -41,7 +42,11 @@ struct Pinned: Codable, Identifiable, Equatable {
 }
 
 struct Config: Codable {
-    var edge: Edge = .left
+    /// 2: Ledge takes the Dock's place (bottom edge, the Dock's own apps, the Mac's Dock kept hidden).
+    var version = 2
+    var edge: Edge = .bottom
+    /// Keep the Mac's own Dock out of the way while Ledge runs.
+    var replaceDock = true
     var size: TileSize = .medium
     var aboveWindows = true
     var hidden: [Widget] = []
@@ -63,24 +68,43 @@ final class Store: ObservableObject {
     @Published var config: Config { didSet { save() } }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Store.key), let c = try? JSONDecoder().decode(Config.self, from: data) {
+        if let data = UserDefaults.standard.data(forKey: Store.key), var c = try? JSONDecoder().decode(Config.self, from: data) {
+            if (try? JSONDecoder().decode(Versioned.self, from: data))?.version == nil {
+                // Saved by the first build (a strip at the side): become the Dock. The apps of the Mac's Dock come
+                // first, then whatever was pinned already.
+                c.version = 2
+                c.edge = .bottom
+                c.replaceDock = true
+                c.pinned = Store.startingPins(keeping: c.pinned)
+            }
             config = c
         } else {
             config = Config()
-            // A first strip is more useful with something on it: the apps most people open.
-            for path in ["/System/Applications/Notes.app", "/System/Applications/Calendar.app", "/System/Applications/Utilities/Terminal.app"] where FileManager.default.fileExists(atPath: path) {
-                config.pinned.append(Pinned(path: path))
-            }
-            config.pinned.append(Pinned(path: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path))
+            config.pinned = Store.startingPins(keeping: [Pinned(path: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path)])
         }
+        save()
+    }
+
+    private struct Versioned: Decodable { let version: Int? }
+
+    /// Finder, then the apps of the Mac's Dock, then `keeping` (without repeats).
+    static func startingPins(keeping: [Pinned]) -> [Pinned] {
+        var out: [Pinned] = []
+        for path in ["/System/Library/CoreServices/Finder.app"] + DockControl.dockApps() + keeping.map(\.path) where !out.contains(where: { $0.path == path }) {
+            out.append(Pinned(path: path))
+        }
+        return out
     }
 
     private func save() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: Store.key) }
     }
 
-    var widgets: [Widget] { Widget.allCases.filter { !config.hidden.contains($0) } }
-    var tileCount: Int { widgets.count + config.pinned.count }
+    /// The live tiles at the start of the strip (the Trash is drawn at the very end, like the Dock's).
+    var widgets: [Widget] { Widget.allCases.filter { $0 != .trash && !config.hidden.contains($0) } }
+    var showsTrash: Bool { !config.hidden.contains(.trash) }
+    var pinnedApps: [Pinned] { config.pinned.filter(\.isApp) }
+    var pinnedFolders: [Pinned] { config.pinned.filter { !$0.isApp } }
 
     func toggle(_ w: Widget) {
         if let i = config.hidden.firstIndex(of: w) { config.hidden.remove(at: i) } else { config.hidden.append(w) }
@@ -106,11 +130,20 @@ final class Store: ObservableObject {
 
     func unpin(_ p: Pinned) { config.pinned.removeAll { $0.id == p.id } }
 
+    /// Move an app among the apps, or a folder among the folders.
     func move(_ p: Pinned, by offset: Int) {
-        guard let i = config.pinned.firstIndex(of: p) else { return }
-        let j = i + offset
-        guard config.pinned.indices.contains(j) else { return }
+        let group = config.pinned.filter { $0.isApp == p.isApp }
+        guard let gi = group.firstIndex(of: p), group.indices.contains(gi + offset), let i = config.pinned.firstIndex(of: p), let j = config.pinned.firstIndex(of: group[gi + offset]) else { return }
         config.pinned.swapAt(i, j)
+    }
+
+    func pin(path: String) {
+        if !config.pinned.contains(where: { $0.path == path }) { config.pinned.append(Pinned(path: path)) }
+    }
+
+    func setReplaceDock(_ on: Bool) {
+        config.replaceDock = on
+        if on { DockControl.hide() } else { DockControl.restore() }
     }
 
     var launchAtLogin: Bool {

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Ledge: a second Dock. A floating strip of live tiles (clock, weather, focus timer, system, clipboard, keep
+// Ledge: a Dock that does more. It takes the Dock's place: a strip of live tiles (clock, weather, focus timer, system, clipboard, keep
 // awake, a file shelf) and your own apps and folders. Runs as an accessory app (no Dock icon, no menu bar).
 let args = CommandLine.arguments
 
@@ -12,9 +12,13 @@ if args.contains("--self-test") {
         print("\(ok ? "ok  " : "FAIL") \(name)")
         if !ok { failed += 1 }
     }
-    check("strip length: 3 tiles of 58 with gaps and padding", StripController.length(count: 3, tile: 58, available: 2000) == 3 * 58 + 2 * 6 + 16)
-    check("strip length: capped to the screen", StripController.length(count: 40, tile: 58, available: 900) == 900 - 16)
-    check("strip length: no tiles is just the padding", StripController.length(count: 0, tile: 58, available: 900) == 16)
+    check("strip length: what the tiles need", StripController.length(content: 420, available: 2000) == 420)
+    check("strip length: capped to the screen", StripController.length(content: 4000, available: 900) == 900 - 16)
+    check("running apps: the ones not pinned come after, once each", RunningApps.extras(running: ["/a.app", "/b.app", "/c.app", "/b.app"], pinned: ["/a.app"]) == ["/b.app", "/c.app"])
+    check("starting apps: Finder first, no repeats", { () -> Bool in
+        let pins = Store.startingPins(keeping: [Pinned(path: "/System/Library/CoreServices/Finder.app"), Pinned(path: "/tmp")]).map(\.path)
+        return pins.first == "/System/Library/CoreServices/Finder.app" && pins.last == "/tmp" && Set(pins).count == pins.count
+    }())
     check("clipboard: newest first, no repeats", ClipboardHistory.adding("b", to: ["a", "b", "c"]) == ["b", "a", "c"])
     check("clipboard: keeps at most the limit", ClipboardHistory.adding("x", to: (0..<40).map(String.init)).count == ClipboardHistory.limit)
     check("weather: codes map to a symbol and a word", Weather.look(0).word == "Clear" && Weather.look(63).symbol == "cloud.rain" && Weather.look(nil).word == "Weather")

@@ -282,21 +282,35 @@ final class Weather: ObservableObject {
     }
 }
 
-// ── Which pinned apps are running ──────────────────────────────────────────
+// ── The apps that are running (the ones the Dock would show) ───────────────
 final class RunningApps: ObservableObject {
     static let shared = RunningApps()
-    @Published private(set) var paths: Set<String> = []
+    /// Bundle paths of running apps that have a Dock presence, in launch order.
+    @Published private(set) var paths: [String] = []
+    @Published private(set) var frontmost: String?
     private var bag = Set<AnyCancellable>()
 
     private init() {
         refresh()
         let nc = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
             nc.publisher(for: name).sink { [weak self] _ in self?.refresh() }.store(in: &bag)
         }
     }
 
     private func refresh() {
-        paths = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.path })
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        paths = apps.compactMap { $0.bundleURL?.path }
+        frontmost = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
+    }
+
+    static func instance(at path: String) -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first { $0.bundleURL?.path == path && $0.activationPolicy == .regular }
+    }
+
+    /// Running apps that are not pinned: shown after the pinned ones, as the Dock does.
+    static func extras(running: [String], pinned: [String]) -> [String] {
+        var seen = Set(pinned)
+        return running.filter { seen.insert($0).inserted }
     }
 }

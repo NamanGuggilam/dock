@@ -23,7 +23,7 @@ final class StripController {
         panel = StripPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false  // the glass draws its own edge and shadow
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -32,6 +32,7 @@ final class StripController {
         panel.contentView = host
 
         store.$config.receive(on: RunLoop.main).sink { [weak self] _ in self?.layout() }.store(in: &bag)
+        StripMetrics.shared.$content.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.layout() }.store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in self?.layout() }.store(in: &bag)
     }
 
@@ -40,19 +41,20 @@ final class StripController {
         panel.orderFrontRegardless()
     }
 
-    /// Length along the edge for `count` tiles, capped to what the screen has room for.
-    static func length(count: Int, tile: CGFloat, available: CGFloat) -> CGFloat {
-        let want = CGFloat(count) * tile + CGFloat(max(0, count - 1)) * gap + pad * 2
-        return min(want, available - margin * 2)
+    /// The strip's length along its edge: what its tiles need, capped to what the screen has room for.
+    static func length(content: CGFloat, available: CGFloat) -> CGFloat {
+        min(max(content, 0), available - margin * 2)
     }
 
     private func layout() {
         guard let screen = NSScreen.main else { return }
         let c = store.config
+        // With the Mac's Dock out of the way the whole screen below the menu bar is ours to sit on.
         let area = screen.visibleFrame
         let tile = c.size.points
         let thick = tile + StripController.pad * 2
-        let long = StripController.length(count: store.tileCount, tile: tile, available: c.edge.vertical ? area.height : area.width)
+        let content = c.edge.vertical ? StripMetrics.shared.content.height : StripMetrics.shared.content.width
+        let long = StripController.length(content: content > 0 ? content : thick, available: c.edge.vertical ? area.height : area.width)
         let m = StripController.margin
         var frame: NSRect
         switch c.edge {
@@ -65,4 +67,10 @@ final class StripController {
         panel.level = c.aboveWindows ? .floating : NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         panel.setFrame(frame, display: true, animate: panel.isVisible)
     }
+}
+
+/// The size the strip's tiles need, measured by the view and read by the controller to size the panel.
+final class StripMetrics: ObservableObject {
+    static let shared = StripMetrics()
+    @Published var content: CGSize = .zero
 }

@@ -5,29 +5,41 @@ import UniformTypeIdentifiers
 // Without full Xcode, @State is a macro the toolchain cannot expand: this alias is the property wrapper itself.
 typealias ViewState = State
 
-/// The strip: built-in tiles, then your apps and folders. Files dropped anywhere on it are pinned (apps, folders)
-/// or put on the shelf (everything else). Right-click anywhere for the settings.
+/// The strip, in the Dock's order: live tiles, your apps (then other running apps), your folders, the Trash.
+/// Files dropped anywhere on it are pinned (apps, folders) or put on the shelf (everything else). Right-click
+/// anywhere for the settings.
 struct StripView: View {
     @EnvironmentObject var store: Store
+    @ObservedObject var running = RunningApps.shared
 
     var body: some View {
         let tile = store.config.size.points
         let vertical = store.config.edge.vertical
         let layout = vertical ? AnyLayout(VStackLayout(spacing: StripController.gap)) : AnyLayout(HStackLayout(spacing: StripController.gap))
+        let extras = RunningApps.extras(running: running.paths, pinned: store.pinnedApps.map(\.path))
         ScrollView(vertical ? .vertical : .horizontal, showsIndicators: false) {
             layout {
                 ForEach(store.widgets, id: \.self) { w in
                     widget(w).frame(width: tile, height: tile)
                 }
-                ForEach(store.config.pinned) { p in
-                    PinnedTile(item: p).frame(width: tile, height: tile)
+                if !store.widgets.isEmpty { Separator(vertical: vertical, tile: tile) }
+                ForEach(store.pinnedApps) { p in
+                    AppTile(path: p.path, pinned: p).frame(width: tile, height: tile)
                 }
+                ForEach(extras, id: \.self) { path in
+                    AppTile(path: path, pinned: nil).frame(width: tile, height: tile)
+                }
+                if !store.pinnedFolders.isEmpty || store.showsTrash { Separator(vertical: vertical, tile: tile) }
+                ForEach(store.pinnedFolders) { p in
+                    FolderTile(item: p).frame(width: tile, height: tile)
+                }
+                if store.showsTrash { TrashTile().frame(width: tile, height: tile) }
             }
             .padding(StripController.pad)
+            .background(GeometryReader { g in Color.clear.onAppear { StripMetrics.shared.content = g.size }.onChange(of: g.size) { _, size in StripMetrics.shared.content = size } })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .modifier(GlassBackground())
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             loadURLs(providers) { store.add(urls: $0) }
             return true
@@ -44,7 +56,29 @@ struct StripView: View {
         case .clipboard: ClipboardTile()
         case .awake: AwakeTile()
         case .shelf: ShelfTile()
+        case .trash: TrashTile()
         }
+    }
+}
+
+/// The strip's material: Liquid Glass where the system has it (macOS 26 and later), a blurred material before.
+struct GlassBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+        }
+    }
+}
+
+/// The thin line between the strip's sections.
+struct Separator: View {
+    let vertical: Bool
+    let tile: CGFloat
+    var body: some View {
+        Capsule().fill(Color.primary.opacity(0.18)).frame(width: vertical ? tile * 0.6 : 1, height: vertical ? 1 : tile * 0.6)
     }
 }
 
@@ -84,6 +118,7 @@ struct StripMenu: View {
                 Toggle(s.label, isOn: Binding(get: { store.config.size == s }, set: { _ in store.config.size = s }))
             }
         }
+        Toggle("Replace the Mac's Dock", isOn: Binding(get: { store.config.replaceDock }, set: { store.setReplaceDock($0) }))
         Toggle("Stay Above Windows", isOn: Binding(get: { store.config.aboveWindows }, set: { store.config.aboveWindows = $0 }))
         Toggle("Open at Login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
         Divider()
@@ -113,7 +148,7 @@ struct TileBox<Content: View>: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(active ? Color.accentColor.opacity(0.28) : Color.primary.opacity(hover ? 0.14 : 0.07)))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(active ? Color.accentColor.opacity(0.28) : Color.primary.opacity(hover ? 0.12 : 0.05)))
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             .onHover { hover = $0 }
             .animation(.easeOut(duration: 0.12), value: hover)
@@ -385,35 +420,100 @@ struct FileRow: View {
     }
 }
 
-// ── Your apps and folders ──────────────────────────────────────────────────
-struct PinnedTile: View {
-    let item: Pinned
+// ── Apps: yours, and whatever else is running ──────────────────────────────
+struct AppTile: View {
+    let path: String
+    /// nil: running but not kept in Ledge.
+    let pinned: Pinned?
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
+
+    var body: some View {
+        let isRunning = running.paths.contains(path)
+        let name = FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
+        TileBox(active: running.frontmost == path) {
+            ZStack(alignment: .bottom) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().aspectRatio(contentMode: .fit).padding(5)
+                if isRunning { Circle().fill(Color.primary.opacity(0.75)).frame(width: 4, height: 4).padding(.bottom, 1.5) }
+            }
+        }
+        .onTapGesture { open() }
+        .help(name)
+        .contextMenu {
+            Button(isRunning ? "Show" : "Open") { open() }
+            if isRunning {
+                Button("Hide") { RunningApps.instance(at: path)?.hide() }
+                Button("Quit") { RunningApps.instance(at: path)?.terminate() }
+            }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            Divider()
+            if let pinned {
+                Button("Move Earlier") { store.move(pinned, by: -1) }.disabled(store.pinnedApps.first == pinned)
+                Button("Move Later") { store.move(pinned, by: 1) }.disabled(store.pinnedApps.last == pinned)
+                Button("Remove from Ledge") { store.unpin(pinned) }
+            } else {
+                Button("Keep in Ledge") { store.pin(path: path) }
+            }
+            Divider()
+            StripMenu()
+        }
+    }
+
+    /// Bring the app forward (un-hiding it), or launch it.
+    private func open() {
+        if let app = RunningApps.instance(at: path) {
+            if app.isHidden { app.unhide() }
+            app.activate(options: [.activateAllWindows])
+        }
+        // Opening a running app also brings back a window it has none of (what a Dock click does).
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+// ── Folders ────────────────────────────────────────────────────────────────
+struct FolderTile: View {
+    let item: Pinned
+    @EnvironmentObject var store: Store
     @ViewState private var open = false
 
     var body: some View {
         TileBox {
-            ZStack(alignment: .bottom) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().aspectRatio(contentMode: .fit).padding(6)
-                if item.isApp && running.paths.contains(item.path) { Circle().fill(Color.primary.opacity(0.7)).frame(width: 4, height: 4).padding(.bottom, 2) }
-            }
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().aspectRatio(contentMode: .fit).padding(5)
         }
-        .onTapGesture {
-            if item.isApp { NSWorkspace.shared.open(item.url) } else { open = true }
-        }
+        .onTapGesture { open = true }
         .help(item.name)
         .contextMenu {
-            Button(item.isApp ? "Open" : "Open in Finder") { NSWorkspace.shared.open(item.url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            Button("Open in Finder") { NSWorkspace.shared.open(item.url) }
             Divider()
-            Button("Move Earlier") { store.move(item, by: -1) }.disabled(store.config.pinned.first == item)
-            Button("Move Later") { store.move(item, by: 1) }.disabled(store.config.pinned.last == item)
+            Button("Move Earlier") { store.move(item, by: -1) }.disabled(store.pinnedFolders.first == item)
+            Button("Move Later") { store.move(item, by: 1) }.disabled(store.pinnedFolders.last == item)
             Button("Remove from Ledge") { store.unpin(item) }
             Divider()
             StripMenu()
         }
         .popover(isPresented: $open, arrowEdge: .trailing) { FolderList(folder: item.url) }
+    }
+}
+
+// ── Trash ──────────────────────────────────────────────────────────────────
+struct TrashTile: View {
+    @ViewState private var targeted = false
+
+    var body: some View {
+        TileBox(active: targeted) {
+            Image(systemName: "trash").font(.system(size: 19))
+        }
+        .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")) }
+        .help("Trash: click to open it; drop files here to move them to the Trash")
+        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            loadURLs(providers) { urls in if !urls.isEmpty { NSWorkspace.shared.recycle(urls) { _, _ in } } }
+            return true
+        }
+        .contextMenu {
+            Button("Open Trash") { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")) }
+            Divider()
+            StripMenu()
+        }
     }
 }
 
