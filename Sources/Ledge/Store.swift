@@ -120,8 +120,9 @@ struct Dock: Codable, Identifiable, Equatable {
 }
 
 struct Config: Codable {
-    /// 3: several docks, each with its own items and look.
-    var version = 3
+    /// 3: several docks, each with its own items and look. 4: the two floating starter docks are gone (owner did not
+    /// want them); more docks are added by hand in the Dock Manager.
+    var version = 4
     var docks: [Dock] = []
     /// Favourite apps (the Apps button and the launcher show them first).
     var favourites: [String] = []
@@ -152,12 +153,8 @@ struct Config: Codable {
         c.favourites = favourites
         var main = Dock(name: "Main", main: true, rest: .hide)
         main.items = mainWidgets.map(DockItem.widget) + [.folder(downloads), .widget("trash"), .widget("settings")]
-        c.docks = [main] + extraStarters()
+        c.docks = [main]
         return c
-    }
-
-    static func extraStarters() -> [Dock] {
-        [Dock(name: "Clock", items: [.widget("flipClock")], floating: true), Dock(name: "Music", items: [.widget("nowPlaying")], floating: true)]
     }
 }
 
@@ -198,8 +195,13 @@ enum ConfigCodec {
             dock["items"] = (d["items"] as? [[String: Any]] ?? []).map { itemDefaults.merging($0) { _, new in new } }
             return dock
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: top) else { return nil }
-        return try? JSONDecoder().decode(Config.self, from: data)
+        guard let data = try? JSONSerialization.data(withJSONObject: top), var c = try? JSONDecoder().decode(Config.self, from: data) else { return nil }
+        if (obj["version"] as? Int ?? 3) < 4 {
+            // Version 3 came with a floating Clock dock and a Music dock: remove them.
+            c.docks.removeAll { !$0.main && $0.floating && ["Clock", "Music"].contains($0.name) }
+            c.version = 4
+        }
+        return c
     }
 
     /// The single-dock builds: one strip with a list of hidden tiles and "pinned" apps and folders.
@@ -243,7 +245,7 @@ enum ConfigCodec {
         main.style.tile = o["tile"] as? Double ?? main.style.tile
         main.style.gap = o["gap"] as? Double ?? main.style.gap
         main.style.radius = o["radius"] as? Double ?? main.style.radius
-        c.docks = [main] + Config.extraStarters()
+        c.docks = [main]
         return c
     }
 }

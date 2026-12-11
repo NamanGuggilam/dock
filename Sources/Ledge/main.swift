@@ -28,21 +28,23 @@ if args.contains("--self-test") {
         return at(500, 1, false) && !at(500, 40, false) && !at(50, 1, false) && at(500, 40, true) && at(500, 2, true) && !at(500, 200, true)
     }())
     check("auto-hide: something of ours open keeps it up", StripController.shouldShow(pointer: NSPoint(x: 0, y: 500), strip: NSRect(x: 300, y: 8, width: 400, height: 74), screen: NSRect(x: 0, y: 0, width: 1000, height: 600), edge: .bottom, revealed: true, busy: true))
-    check("settings: a single-dock save becomes docks (main keeps its tiles and place; a clock and a music dock are added)", { () -> Bool in
+    check("settings: a single-dock save becomes one main dock that keeps its tiles and place", { () -> Bool in
         let old = Data(#"{"version":2,"edge":"left","rest":"shown","tile":70,"hidden":["weather","pomodoro"],"pinned":[{"path":"/System/Applications/Notes.app"},{"path":"/tmp"}],"appsOnStrip":"none","zenApps":["TV"]}"#.utf8)
         guard let c = ConfigCodec.decode(old, dockApps: { ["/System/Applications/Calculator.app"] }), let main = c.docks.first else { return false }
         let widgets = main.items.filter { $0.kind == .widget }.map(\.value)
-        return c.version == 3 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
+        return c.version == 4 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
             && !widgets.contains("weather") && widgets.contains("apps") && widgets.last == "settings"
             && main.items.contains { $0.kind == .folder && $0.value == "/tmp" } && !main.items.contains { $0.kind == .app }
             && c.favourites == ["/System/Library/CoreServices/Finder.app", "/System/Applications/Calculator.app", "/System/Applications/Notes.app"]
-            && c.zenApps == ["TV"] && c.docks.count == 3 && c.docks[1].floating && c.docks[1].items.map(\.value) == ["flipClock"] && c.docks[2].items.map(\.value) == ["nowPlaying"]
+            && c.zenApps == ["TV"] && c.docks.count == 1
     }())
     check("settings: a current save round trips, and keys a newer build adds take their defaults", { () -> Bool in
         var c = Config.starting(favourites: ["/a.app"], downloads: "/tmp")
         c.docks[0].style.tint = "#112233"
         guard let data = try? JSONEncoder().encode(c), let back = ConfigCodec.decode(data), back.docks == c.docks, back.favourites == c.favourites else { return false }
-        let sparse = Data(#"{"version":3,"docks":[{"name":"X","items":[{"kind":"widget","value":"clock"}],"style":{"tile":40}}]}"#.utf8)
+        let v3 = Data(#"{"version":3,"docks":[{"name":"Main","main":true},{"name":"Clock","floating":true},{"name":"Music","floating":true},{"name":"Mine","floating":true}]}"#.utf8)
+        guard ConfigCodec.decode(v3)?.docks.map(\.name) == ["Main", "Mine"] else { return false }
+        let sparse = Data(#"{"version":4,"docks":[{"name":"X","items":[{"kind":"widget","value":"clock"}],"style":{"tile":40}}]}"#.utf8)
         guard let s = ConfigCodec.decode(sparse), let d = s.docks.first else { return false }
         return d.name == "X" && d.style.tile == 40 && d.style.gap == 6 && d.edge == .bottom && d.items.first?.value == "clock" && s.replaceDock
     }())

@@ -47,6 +47,8 @@ struct StripView: View {
             } else {
                 ScrollView(vertical ? .vertical : .horizontal, showsIndicators: false) {
                     layout {
+                        // A floating dock is moved by its grip (tiles take clicks, so the dock itself cannot be the handle).
+                        if dock.floating { Grip(vertical: vertical).frame(width: vertical ? tile * 0.6 : 12, height: vertical ? 12 : tile * 0.6) }
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                             if i > 0, StripView.group(items[i - 1]) != StripView.group(item) { Separator(vertical: vertical, tile: tile) }
                             ItemView(item: item, dockID: dockID, tile: tile, vertical: vertical)
@@ -80,6 +82,41 @@ struct StripView: View {
         case .app: return 1
         case .folder, .link: return 2
         }
+    }
+}
+
+/// The handle of a floating dock: press and drag it to move the dock anywhere.
+struct Grip: NSViewRepresentable {
+    let vertical: Bool
+
+    final class Handle: NSView {
+        var vertical = false
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.labelColor.withAlphaComponent(0.35).setFill()
+            // Two rows of three dots.
+            for i in 0..<3 {
+                for j in 0..<2 {
+                    let along = bounds.midX - 1.5 + CGFloat(i - 1) * 5, across = bounds.midY - 1.5 + (CGFloat(j) - 0.5) * 5
+                    let p = vertical ? NSPoint(x: along, y: across) : NSPoint(x: bounds.midX - 1.5 + (CGFloat(j) - 0.5) * 5, y: bounds.midY - 1.5 + CGFloat(i - 1) * 5)
+                    NSBezierPath(ovalIn: NSRect(x: p.x, y: p.y, width: 3, height: 3)).fill()
+                }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Handle {
+        let v = Handle()
+        v.vertical = vertical
+        v.toolTip = "Drag to move this dock"
+        return v
+    }
+
+    func updateNSView(_ v: Handle, context: Context) {
+        v.vertical = vertical
+        v.needsDisplay = true
     }
 }
 

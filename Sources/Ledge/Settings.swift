@@ -269,7 +269,7 @@ struct DockEditor: View {
                         Text("Vertical").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    Text("Drag the dock by its edge or the space between tiles to put it anywhere. It remembers where you left it.").font(.caption).foregroundStyle(.secondary)
+                    Text("Drag the dock by the dotted grip at its start to put it anywhere. It remembers where you left it.").font(.caption).foregroundStyle(.secondary)
                     Button("Put It Back at the Top") { set { $0.x = nil; $0.y = nil } }
                 }
             } else {
