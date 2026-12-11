@@ -27,10 +27,18 @@ search (initials work: "gc" finds Google Chrome), type a sum to get its answer (
 open, Esc to close. "By kind" groups apps the way macOS files them.
 
 ## Zen
-The leaf tile is one switch for the desktop. It writes `~/Library/Application Support/Zen/state.json`
-(`{"on": true}`) and posts the distributed notification `com.naman.zen.changed`; Lumen and NotchPad listen and quiet
-themselves. Ledge keeps only the Apps, Zen, clock and focus-timer tiles, and closes (and keeps closed) apps whose
-name has a word from the list in Settings.
+The leaf tile is one switch for the desktop. Click it, say what you are working on (or nothing), and start.
+- Plain Zen: Ledge keeps only its working tiles and closes (and keeps closed) apps whose name has a word from the list
+  in Settings.
+- With a task ("ACT prep"): also, every other app is hidden until you come back, and Claude (the `claude` tool on this
+  Mac, your own account; only the task text is sent) can suggest the sites and apps the task needs.
+- The other apps follow a small contract: `~/Library/Application Support/DeskZen/state.json`
+  (`{"on": true, "task": "ACT prep", "allow": ["act.org"], "music": true}`) and the distributed notification
+  `com.naman.zen.changed`. Lumen keeps only the task's tabs and sites; NotchPad keeps its working tabs.
+
+## Minimised windows
+The Minimised tile lists every minimised window; click one to bring it back. It needs Accessibility permission
+(reading other apps' windows). Which desktop a window is on is not something macOS tells other apps.
 
 ## Tiles
 - **Apps** and **Open**: your favourites and most used apps; everything that is running.

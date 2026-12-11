@@ -76,7 +76,8 @@ struct SettingsView: View {
                 Text("That shortcut is Spotlight's, so Spotlight's is switched off while this is on, and comes back when you turn it off or quit Ledge. Option-Space always opens the launcher.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Zen") {
-                Toggle("Zen is on", isOn: Binding(get: { Zen.shared.on }, set: { Zen.shared.set($0) }))
+                Toggle("Zen is on", isOn: Binding(get: { Zen.shared.on }, set: { on in if on != Zen.shared.on { Zen.shared.toggle() } }))
+                Toggle("Ask Claude which sites and apps a task needs", isOn: $store.config.zenAsk)
                 TextField("Apps closed in Zen", text: Binding(get: { store.config.zenApps.joined(separator: ", ") }, set: { store.config.zenApps = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }), axis: .vertical)
                 Text("Zen quiets Ledge, Lumen and NotchPad together. Apps whose name has one of these words are closed while it is on. Lumen has its own list of sites.").font(.caption).foregroundStyle(.secondary)
             }

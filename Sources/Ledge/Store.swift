@@ -69,7 +69,7 @@ enum Align: String, Codable, CaseIterable {
 
 /// The built-in tiles, in the order they are drawn.
 enum Widget: String, Codable, CaseIterable {
-    case apps, open, zen, clock, weather, pomodoro, calculator, system, clipboard, awake, shelf, trash, settings
+    case apps, open, minimized, zen, clock, weather, pomodoro, calculator, system, clipboard, awake, shelf, trash, settings
     var label: String {
         switch self {
         case .apps: return "Apps (favourites and most used)"
@@ -77,6 +77,7 @@ enum Widget: String, Codable, CaseIterable {
         case .settings: return "Settings button"
         case .zen: return "Zen"
         case .calculator: return "Calculator"
+        case .minimized: return "Minimised windows"
         case .clock: return "Clock"
         case .weather: return "Weather"
         case .pomodoro: return "Focus timer"
@@ -121,6 +122,8 @@ struct Config: Codable {
     var badges = false
     /// Command-Space opens the launcher (Spotlight's shortcut is switched off while Ledge runs).
     var commandSpace = true
+    /// Zen with a task: ask Claude (the command-line tool on this Mac) which sites and apps the task needs.
+    var zenAsk = true
     /// Zen: apps whose name contains one of these are closed while Zen is on.
     var zenApps: [String] = Config.defaultZenApps
     var hidden: [Widget] = []
@@ -155,6 +158,7 @@ struct Config: Codable {
         aboveWindows = try c.decodeIfPresent(Bool.self, forKey: .aboveWindows) ?? d.aboveWindows
         badges = try c.decodeIfPresent(Bool.self, forKey: .badges) ?? false
         commandSpace = try c.decodeIfPresent(Bool.self, forKey: .commandSpace) ?? true
+        zenAsk = try c.decodeIfPresent(Bool.self, forKey: .zenAsk) ?? true
         zenApps = try c.decodeIfPresent([String].self, forKey: .zenApps) ?? Config.defaultZenApps
         hidden = try c.decodeIfPresent([Widget].self, forKey: .hidden) ?? []
         pinned = try c.decodeIfPresent([Pinned].self, forKey: .pinned) ?? []
@@ -229,7 +233,7 @@ final class Store: ObservableObject {
         // Zen: only what helps you work stays on the strip.
         return Zen.shared.on ? all.filter { Store.zenWidgets.contains($0) } : all
     }
-    static let zenWidgets: Set<Widget> = [.apps, .zen, .clock, .pomodoro]
+    static let zenWidgets: Set<Widget> = [.apps, .minimized, .zen, .clock, .pomodoro, .calculator]
     /// LEDGE_SHOWN=1 (for looking at it while building): never hide in this run, whatever the setting says.
     static let forceShown = ProcessInfo.processInfo.environment["LEDGE_SHOWN"] != nil
     var rest: Rest { Store.forceShown ? .shown : config.rest }

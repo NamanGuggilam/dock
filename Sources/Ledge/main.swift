@@ -39,14 +39,26 @@ if args.contains("--self-test") {
     }())
     check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
     check("zen: whole words close an app, parts of words do not", Zen.blocks("Apple TV", list: ["TV"]) && Zen.blocks("Crunchyroll", list: ["crunchyroll"]) && Zen.blocks("Prime Video", list: ["Prime Video"]) && !Zen.blocks("Activity Monitor", list: ["TV", "Max"]) && !Zen.blocks("Maxon Cinema", list: ["Max"]) && !Zen.blocks("Notes", list: []))
-    check("zen: the state file round trips, and a missing one is off", { () -> Bool in
+    check("zen: the state file round trips with its task, and a missing one is off", { () -> Bool in
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-zen-\(UUID().uuidString)/state.json")
         defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
-        guard !Zen.read(f) else { return false }
-        Zen.write(f, on: true)
-        let on = Zen.read(f)
-        Zen.write(f, on: false)
-        return on && !Zen.read(f)
+        guard !Zen.read(f).on else { return false }
+        let s = Zen.State(on: true, task: "ACT prep", allow: ["wiley.com"], music: true)
+        Zen.write(f, s)
+        let back = Zen.read(f)
+        Zen.write(f, Zen.State())
+        return back == s && Zen.read(f) == Zen.State()
+    }())
+    check("zen: its file is in a folder of its own", Zen.file.path.hasSuffix("/Application Support/DeskZen/state.json"))
+    check("zen advice: JSON is found in the reply and cleaned; anything else is nil", { () -> Bool in
+        let a = ZenAdvisor.parse("Sure!\n{\"sites\": [\"https://www.Wiley.com/act\", \"act.org\", \"not a site\"], \"apps\": [\"Preview\", \"\"]}\n")
+        return a == ZenAdvisor.Advice(sites: ["wiley.com", "act.org"], apps: ["Preview"]) && ZenAdvisor.parse("no json here") == nil && ZenAdvisor.parse("{\"sites\": []}") == nil
+    }())
+    check("popover guard: a tile does not reopen on the click that closed it", { () -> Bool in
+        PopGuard.closedAt = Date()
+        let blocked = !PopGuard.canOpen
+        PopGuard.closedAt = Date(timeIntervalSinceNow: -1)
+        return blocked && PopGuard.canOpen
     }())
     check("launcher search: name start, word start, initials, anywhere; nothing else", AppCatalog.rank("goo", name: "Google Chrome") == 0 && AppCatalog.rank("chr", name: "Google Chrome") == 1 && AppCatalog.rank("gc", name: "Google Chrome") == 2 && AppCatalog.rank("ogle", name: "Google Chrome") == 3 && AppCatalog.rank("xyz", name: "Google Chrome") == nil)
     check("launcher search: best match first", AppCatalog.search("no", in: [AppEntry(path: "/a", name: "Xcode Notes", kind: ""), AppEntry(path: "/b", name: "Notes", kind: ""), AppEntry(path: "/c", name: "Keynote", kind: "")]).map(\.name) == ["Notes", "Xcode Notes", "Keynote"])
@@ -71,6 +83,15 @@ if args.contains("--self-test") {
         return FolderList.contents(of: dir).map { URL(fileURLWithPath: $0).lastPathComponent } == ["new.txt", "old.txt"]
     }())
     exit(failed == 0 ? 0 : 1)
+}
+
+// `Ledge --advise "ACT prep"`: ask Claude what a task needs and print it (to check that part on its own).
+if let i = args.firstIndex(of: "--advise"), args.indices.contains(i + 1) {
+    ZenAdvisor.suggest(task: args[i + 1]) { advice in
+        print(advice.map { "sites: \($0.sites)\napps: \($0.apps)" } ?? "no advice")
+        exit(advice == nil ? 1 : 0)
+    }
+    RunLoop.main.run()
 }
 
 let app = NSApplication.shared

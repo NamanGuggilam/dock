@@ -28,7 +28,7 @@ final class StripController {
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingView(rootView: StripView().environmentObject(store))
+        let host = FirstClickHostingView(rootView: StripView().environmentObject(store))
         host.sizingOptions = []
         panel.contentView = host
 
@@ -187,4 +187,10 @@ final class StripMetrics: ObservableObject {
     @Published var content: CGSize = .zero
     /// Shrunk to a single button (Rest.button while the pointer is elsewhere).
     @Published var collapsed = false
+}
+
+/// A click on the strip acts at once, even when another app is in front (otherwise the first click only wakes the
+/// window and the tile needs a second one).
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

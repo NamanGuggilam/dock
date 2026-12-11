@@ -62,6 +62,7 @@ struct StripView: View {
         case .apps: AppsTile()
         case .zen: ZenTile()
         case .calculator: CalculatorTile()
+        case .minimized: MinimizedTile()
         case .open: OpenTile()
         case .clock: ClockTile()
         case .weather: WeatherTile()
@@ -144,6 +145,28 @@ func pickToAdd(apps: Bool, into store: Store) {
     if panel.runModal() == .OK { store.add(urls: panel.urls) }
 }
 
+/// Clicking a tile whose popover is open closes it. The click that closes a popover (it closes on any click outside
+/// it, the tile included) must not open it again straight away: that is what made a tile need two clicks.
+enum PopGuard {
+    static var closedAt = Date.distantPast
+    static var canOpen: Bool { Date().timeIntervalSince(closedAt) > 0.3 }
+}
+
+extension View {
+    /// Tap to open or close a tile's popover. `before` runs just before it opens.
+    func popTap(_ open: Binding<Bool>, before: @escaping () -> Void = {}) -> some View {
+        onTapGesture {
+            if open.wrappedValue {
+                open.wrappedValue = false
+            } else if PopGuard.canOpen {
+                before()
+                open.wrappedValue = true
+            }
+        }
+        .onChange(of: open.wrappedValue) { _, now in if !now { PopGuard.closedAt = Date() } }
+    }
+}
+
 /// The look every tile shares: a soft rounded square that lifts a little under the pointer.
 struct TileBox<Content: View>: View {
     var active = false
@@ -193,10 +216,7 @@ struct WeatherTile: View {
                 Text(weather.temperature.map { "\(Int($0.rounded()))°" } ?? "Set city").font(.system(size: weather.temperature == nil ? 9 : 12, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .onTapGesture {
-            city = weather.place
-            open = true
-        }
+        .popTap($open) { city = weather.place }
         .help(weather.temperature == nil ? "Weather: click to set your city" : "\(look.word) in \(weather.place)")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 10) {
@@ -264,7 +284,7 @@ struct SystemTile: View {
             }
             .padding(.horizontal, 8)
         }
-        .onTapGesture { open = true }
+        .popTap($open)
         .help("Processor \(pct(stats.cpu)), memory \(pct(stats.memory))" + (stats.battery.map { ", battery \(pct($0))" } ?? ""))
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
@@ -313,7 +333,7 @@ struct ClipboardTile: View {
                 Text("\(clips.items.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
             }
         }
-        .onTapGesture { open = true }
+        .popTap($open)
         .help("Clipboard: the last \(ClipboardHistory.limit) things you copied")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
@@ -371,7 +391,7 @@ struct ShelfTile: View {
                 Text("\(store.config.shelf.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
             }
         }
-        .onTapGesture { open = true }
+        .popTap($open)
         .help("Shelf: drop files here to hold them; drag them out when you need them")
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
             loadURLs(providers) { store.addToShelf($0) }
@@ -520,7 +540,7 @@ struct AppsTile: View {
         TileBox(active: open) {
             Image(systemName: "square.grid.2x2.fill").font(.system(size: 19))
         }
-        .onTapGesture { open.toggle() }
+        .popTap($open)
         .help("Apps: your favourites and the ones you use most")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             let favourites = store.pinnedApps.map(\.path)
@@ -555,7 +575,7 @@ struct OpenTile: View {
             .modifier(Launching(on: !running.launching.isEmpty))
         }
         .overlay(alignment: .topTrailing) { if waiting > 0 { BadgeMark(text: "\(waiting)").offset(x: 3, y: -3) } }
-        .onTapGesture { open.toggle() }
+        .popTap($open)
         .help("Open apps")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             AppGrid(title: "Open now", paths: running.paths, empty: "No apps are open.") { open = false }.padding(14).environmentObject(store)
@@ -577,7 +597,7 @@ struct CalculatorTile: View {
         TileBox(active: open) {
             Image(systemName: "plus.forwardslash.minus").font(.system(size: 19))
         }
-        .onTapGesture { open.toggle() }
+        .popTap($open)
         .help("Calculator")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(spacing: 8) {
@@ -623,15 +643,101 @@ struct CalculatorTile: View {
     }
 }
 
-/// Zen: one click quiets the whole desktop (this strip, Lumen, NotchPad) and closes distracting apps.
+/// Zen: one switch quiets the whole desktop (this strip, Lumen, NotchPad). Off: click to say what you are working
+/// on (or nothing) and start. On: click to come back.
 struct ZenTile: View {
+    @EnvironmentObject var store: Store
     @ObservedObject var zen = Zen.shared
+    @ViewState private var open = false
+    @ViewState private var task = ""
+    @ViewState private var music = true
+    @FocusState private var typing: Bool
+
     var body: some View {
         TileBox(active: zen.on) {
             Image(systemName: zen.on ? "leaf.fill" : "leaf").font(.system(size: 19)).foregroundStyle(zen.on ? Color.green : Color.primary)
         }
-        .onTapGesture { zen.toggle() }
-        .help(zen.on ? "Zen is on: click to come back" : "Zen: quiet everything and close distracting apps")
+        .onTapGesture {
+            if zen.on { zen.stop() } else if open { open = false } else if PopGuard.canOpen { open = true }
+        }
+        .onChange(of: open) { _, now in if !now { PopGuard.closedAt = Date() } }
+        .help(zen.on ? (zen.task.isEmpty ? "Zen is on: click to come back" : "Zen: \(zen.task). Click to come back") : "Zen: quiet everything and keep only what you are working on")
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Zen").font(.headline)
+                TextField("What are you working on? (ACT prep, physics paper…)", text: $task).textFieldStyle(.roundedBorder).frame(width: 300).focused($typing).onSubmit { start() }
+                Toggle("Start my music", isOn: $music)
+                Toggle("Ask Claude which sites and apps it needs", isOn: Binding(get: { store.config.zenAsk }, set: { store.config.zenAsk = $0 })).disabled(ZenAdvisor.tool == nil)
+                Text(task.trimmingCharacters(in: .whitespaces).isEmpty
+                    ? "With nothing typed, Zen quiets the desktop and rests streaming apps and sites."
+                    : "Lumen keeps only the tabs for this, searches and the right sidebar; other apps are hidden until you come back.")
+                    .font(.caption).foregroundStyle(.secondary).frame(width: 300, alignment: .leading)
+                HStack {
+                    Spacer()
+                    Button("Start") { start() }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(14)
+            .onAppear { typing = true }
+        }
+    }
+
+    private func start() {
+        open = false
+        zen.start(task: task, music: music, ask: store.config.zenAsk)
+    }
+}
+
+/// Minimised windows: the Dock keeps them at its end; here they are behind one button. Click a window to bring it
+/// back. (Reading other apps' windows needs Accessibility permission.)
+struct MinimizedTile: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var windows = MinimizedWindows.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        TileBox(active: open) {
+            VStack(spacing: 2) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left.rectangle").font(.system(size: 16))
+                Text("\(windows.items.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+            }
+        }
+        .popTap($open) { windows.refresh() }
+        .help("Minimised windows")
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Minimised").font(.headline)
+                if !windows.trusted {
+                    Text("To see and bring back minimised windows, Ledge needs Accessibility permission.").font(.caption).foregroundStyle(.secondary)
+                    Button("Allow in System Settings…") { Badges.shared.askPermission() }
+                } else if windows.items.isEmpty {
+                    Text("No windows are minimised.").font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(windows.items) { w in
+                            Button {
+                                windows.restore(w)
+                                open = false
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: w.appPath)).resizable().frame(width: 22, height: 22)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(w.title.isEmpty ? w.appName : w.title).font(.system(size: 12)).lineLimit(1)
+                                        if !w.title.isEmpty { Text(w.appName).font(.system(size: 10)).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 4).padding(.horizontal, 6).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 320)
+            }
+            .padding(12).frame(width: 300)
+        }
     }
 }
 
@@ -700,7 +806,7 @@ struct FolderTile: View {
         TileBox {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().aspectRatio(contentMode: .fit).padding(5)
         }
-        .onTapGesture { open = true }
+        .popTap($open)
         .help(item.name)
         .contextMenu {
             Button("Open in Finder") { NSWorkspace.shared.open(item.url) }
