@@ -14,7 +14,26 @@ never takes focus from the app you are in.
 - Not there yet: badges on app icons, minimised windows, the app's own Dock menu, bouncing on launch. Windows are
   not kept clear of the strip (the system only does that for its own Dock).
 
+## Hiding, and the look
+- By default the strip slides away when the pointer leaves and comes back at the screen edge; it can instead shrink to
+  one button or stay visible. The gear tile opens Settings: Liquid Glass (regular or clear), frosted or a solid colour,
+  a tint, tile size, gap, corner radius, edge and alignment, which tiles show, favourites and folders.
+- The Mac Dock's bounce is switched off while Ledge replaces it; Ledge pulses an app's icon while it launches, and can
+  show badges (needs Accessibility permission).
+
+## Launcher
+Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, or Option-Space from anywhere. Type to
+search (initials work: "gc" finds Google Chrome), type a sum to get its answer (Return copies it), arrows and Return to
+open, Esc to close. "By kind" groups apps the way macOS files them.
+
+## Zen
+The leaf tile is one switch for the desktop. It writes `~/Library/Application Support/Zen/state.json`
+(`{"on": true}`) and posts the distributed notification `com.naman.zen.changed`; Lumen and NotchPad listen and quiet
+themselves. Ledge keeps only the Apps, Zen, clock and focus-timer tiles, and closes (and keeps closed) apps whose
+name has a word from the list in Settings.
+
 ## Tiles
+- **Apps** and **Open**: your favourites and most used apps; everything that is running.
 - **Clock**: time and date.
 - **Weather**: off until you type a city (click the tile). Uses Open-Meteo; the city name and its coordinates are the only things sent.
 - **Focus timer**: click to start or pause; right-click to skip, reset or pick 15 / 25 / 50 minutes. A sound marks the end of each stretch.

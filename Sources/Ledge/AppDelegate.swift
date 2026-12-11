@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Badges.shared.set(on: store.config.badges)
         strip = StripController(store: store)
         strip?.show()
+        Launcher.shared.registerHotKey()
+        if ProcessInfo.processInfo.environment["LEDGE_LAUNCHER"] != nil { Launcher.shared.open() }
         if ProcessInfo.processInfo.environment["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show() }
         // Being stopped from outside (a rebuild, a log out) must still give the Mac's Dock back.
         for sig in [SIGTERM, SIGINT, SIGHUP] {

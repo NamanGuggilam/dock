@@ -1,0 +1,351 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+/// The launcher: every app on the Mac as a full-screen grid over blurred glass (what Launchpad was). Type to
+/// search (initials work: "gc" finds Google Chrome; sums are answered), arrows and Return to open, Esc to close.
+/// Opened from the Apps button, or with Option-Space from anywhere.
+
+struct AppEntry: Identifiable, Equatable {
+    let path: String
+    let name: String
+    /// The kind macOS files it under ("Developer Tools", "Games"), from the app's own Info.plist; "Other" if none.
+    let kind: String
+    var id: String { path }
+}
+
+enum AppCatalog {
+    static let roots = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"]
+
+    /// Every app in the usual places (one folder deep, so Utilities is included), by name, one entry per app.
+    static func scan(roots: [String] = roots) -> [AppEntry] {
+        var seen = Set<String>()
+        var out: [AppEntry] = []
+        func add(_ path: String) {
+            let name = appName(path)
+            guard seen.insert(name.lowercased()).inserted else { return }
+            out.append(AppEntry(path: path, name: name, kind: kind(of: path)))
+        }
+        for root in roots {
+            for item in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] where !item.hasPrefix(".") {
+                let path = root + "/" + item
+                if item.hasSuffix(".app") { add(path); continue }
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
+                for sub in (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? [] where sub.hasSuffix(".app") { add(path + "/" + sub) }
+            }
+        }
+        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    static func kind(of path: String) -> String {
+        let plist = NSDictionary(contentsOfFile: path + "/Contents/Info.plist")
+        return kindLabel(plist?["LSApplicationCategoryType"] as? String)
+    }
+
+    /// "public.app-category.developer-tools" reads "Developer Tools".
+    static func kindLabel(_ category: String?) -> String {
+        guard let last = category?.split(separator: ".").last, !last.isEmpty else { return "Other" }
+        return last.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
+    /// How well `query` matches an app name: nil for no match, lower is better. The name starting with it beats a
+    /// word starting with it, which beats initials ("gc" for Google Chrome), which beats it appearing anywhere.
+    static func rank(_ query: String, name: String) -> Int? {
+        let q = query.lowercased().filter { !$0.isWhitespace }
+        guard !q.isEmpty else { return 0 }
+        let n = name.lowercased()
+        let words = n.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        if n.filter({ !$0.isWhitespace }).hasPrefix(q) { return 0 }
+        if words.contains(where: { $0.hasPrefix(q) }) { return 1 }
+        if String(words.compactMap(\.first)).hasPrefix(q) { return 2 }
+        if n.contains(q) { return 3 }
+        return nil
+    }
+
+    static func search(_ query: String, in apps: [AppEntry]) -> [AppEntry] {
+        var ranked: [(rank: Int, app: AppEntry)] = []
+        for app in apps {
+            if let r = rank(query, name: app.name) { ranked.append((r, app)) }
+        }
+        ranked.sort { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.app.name.localizedCaseInsensitiveCompare(b.app.name) == .orderedAscending
+        }
+        return ranked.map { $0.app }
+    }
+}
+
+/// A small, safe calculator for the search box: + - * / and brackets on decimal numbers. nil when the text is not
+/// a sum (a plain number is not one).
+enum Sum {
+    static func answer(_ text: String) -> String? {
+        let chars = Array(text.replacingOccurrences(of: "×", with: "*").replacingOccurrences(of: "÷", with: "/").filter { !$0.isWhitespace })
+        guard chars.contains(where: { "+-*/".contains($0) }), chars.allSatisfy({ $0.isNumber || "+-*/().".contains($0) }) else { return nil }
+        var i = 0
+        func number() -> Double? {
+            if i < chars.count, chars[i] == "(" {
+                i += 1
+                guard let v = expr(), i < chars.count, chars[i] == ")" else { return nil }
+                i += 1
+                return v
+            }
+            if i < chars.count, chars[i] == "-" {
+                i += 1
+                return number().map { -$0 }
+            }
+            let start = i
+            while i < chars.count, chars[i].isNumber || chars[i] == "." { i += 1 }
+            return start == i ? nil : Double(String(chars[start..<i]))
+        }
+        func term() -> Double? {
+            guard var v = number() else { return nil }
+            while i < chars.count, chars[i] == "*" || chars[i] == "/" {
+                let op = chars[i]
+                i += 1
+                guard let r = number() else { return nil }
+                if op == "/" && r == 0 { return nil }
+                v = op == "*" ? v * r : v / r
+            }
+            return v
+        }
+        func expr() -> Double? {
+            guard var v = term() else { return nil }
+            while i < chars.count, chars[i] == "+" || chars[i] == "-" {
+                let op = chars[i]
+                i += 1
+                guard let r = term() else { return nil }
+                v = op == "+" ? v + r : v - r
+            }
+            return v
+        }
+        guard let v = expr(), i == chars.count, v.isFinite else { return nil }
+        return v == v.rounded() && abs(v) < 1e15 ? String(Int(v)) : String(format: "%.6g", v)
+    }
+}
+
+final class LauncherModel: ObservableObject {
+    static let shared = LauncherModel()
+    static let columns = 7
+    @Published var query = "" { didSet { selection = 0 } }
+    @Published var selection = 0
+    @Published var byKind = false
+    @Published private(set) var apps: [AppEntry] = []
+    private var icons: [String: NSImage] = [:]
+
+    func reload() { apps = AppCatalog.scan() }
+
+    var results: [AppEntry] { AppCatalog.search(query, in: apps) }
+
+    func icon(_ path: String) -> NSImage {
+        if let i = icons[path] { return i }
+        let i = NSWorkspace.shared.icon(forFile: path)
+        icons[path] = i
+        return i
+    }
+
+    func move(_ delta: Int) {
+        let n = results.count
+        guard n > 0 else { return }
+        selection = min(n - 1, max(0, selection + delta))
+    }
+}
+
+final class LauncherPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+final class Launcher {
+    static let shared = Launcher()
+    private var panel: LauncherPanel?
+    private var monitor: Any?
+    private var hotKey: EventHotKeyRef?
+    private let model = LauncherModel.shared
+
+    var isOpen: Bool { panel?.isVisible ?? false }
+
+    func toggle() { isOpen ? close() : open() }
+
+    func open() {
+        guard let screen = NSScreen.main else { return }
+        if panel == nil {
+            let p = LauncherPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.level = .modalPanel
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            // The native full-screen blur of whatever is behind (what Launchpad drew on).
+            let blur = NSVisualEffectView()
+            blur.material = .fullScreenUI
+            blur.blendingMode = .behindWindow
+            blur.state = .active
+            let host = NSHostingView(rootView: LauncherView(close: { [weak self] in self?.close() }).environmentObject(Store.shared))
+            host.translatesAutoresizingMaskIntoConstraints = false
+            blur.addSubview(host)
+            NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: blur.leadingAnchor), host.trailingAnchor.constraint(equalTo: blur.trailingAnchor), host.topAnchor.constraint(equalTo: blur.topAnchor), host.bottomAnchor.constraint(equalTo: blur.bottomAnchor)])
+            p.contentView = blur
+            panel = p
+        }
+        model.reload()
+        model.query = ""
+        panel?.setFrame(screen.frame, display: true)
+        panel?.alphaValue = 0
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.16; panel?.animator().alphaValue = 1 }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in self?.key(e) ?? e }
+    }
+
+    func close() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard let panel, panel.isVisible else { return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; panel.animator().alphaValue = 0 }, completionHandler: { panel.orderOut(nil) })
+    }
+
+    /// Arrows move, Return opens (or copies a sum's answer), Esc closes; everything else is typing.
+    private func key(_ e: NSEvent) -> NSEvent? {
+        guard isOpen else { return e }
+        switch Int(e.keyCode) {
+        case kVK_Escape:
+            if model.query.isEmpty { close() } else { model.query = "" }
+            return nil
+        case kVK_LeftArrow: model.move(-1); return nil
+        case kVK_RightArrow: model.move(1); return nil
+        case kVK_UpArrow: model.move(-LauncherModel.columns); return nil
+        case kVK_DownArrow: model.move(LauncherModel.columns); return nil
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            if let sum = Sum.answer(model.query) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(sum, forType: .string)
+            } else if model.results.indices.contains(model.selection) {
+                openApp(model.results[model.selection].path)
+            }
+            close()
+            return nil
+        default: return e
+        }
+    }
+
+    /// Option-Space from anywhere (a Carbon hot key: no permission needed).
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Launcher.shared.toggle() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4C444745), id: 1)  // 'LDGE'
+        RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
+    }
+}
+
+struct LauncherView: View {
+    var close: () -> Void
+    @EnvironmentObject var store: Store
+    @ObservedObject var model = LauncherModel.shared
+    @ObservedObject var usage = Usage.shared
+    @ObservedObject var running = RunningApps.shared
+    @ObservedObject var zen = Zen.shared
+    @FocusState private var typing: Bool
+
+    private let cell: CGFloat = 132
+
+    var body: some View {
+        let results = model.results
+        let sum = Sum.answer(model.query)
+        VStack(spacing: 22) {
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search apps, or type a sum", text: $model.query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
+                }
+                .padding(.horizontal, 16).frame(width: 420, height: 44)
+                .modifier(Glassy(radius: 22))
+                Picker("", selection: $model.byKind) {
+                    Text("All").tag(false)
+                    Text("By kind").tag(true)
+                }
+                .pickerStyle(.segmented).frame(width: 150).disabled(!model.query.isEmpty)
+            }
+            if let sum {
+                Text("= \(sum)").font(.system(size: 30, weight: .semibold, design: .rounded)).padding(.horizontal, 22).padding(.vertical, 10).modifier(Glassy(radius: 18))
+                Text("Return copies it").font(.caption).foregroundStyle(.secondary)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if model.query.isEmpty && !model.byKind {
+                            let top = Usage.mostUsed(usage.counts, excluding: [], limit: 30)
+                            // Only apps that are in the grid (not system helpers that happened to come to the front).
+                            let known = top.compactMap { p in model.apps.first { $0.path == p } }
+                            if !known.isEmpty { section("Most used", Array(known.prefix(LauncherModel.columns)), selectable: false) }
+                        }
+                        if model.byKind && model.query.isEmpty {
+                            let groups = Dictionary(grouping: results, by: \.kind)
+                            ForEach(groups.keys.sorted { ($0 == "Other" ? "~" : $0) < ($1 == "Other" ? "~" : $1) }, id: \.self) { kind in
+                                section(kind, groups[kind] ?? [], selectable: false)
+                            }
+                        } else {
+                            section(model.query.isEmpty ? "All apps" : "\(results.count) found", results, selectable: true)
+                        }
+                    }
+                    .frame(width: cell * CGFloat(LauncherModel.columns))
+                    .padding(.bottom, 60)
+                }
+                .onChange(of: model.selection) { _, i in if results.indices.contains(i) { proxy.scrollTo(results[i].id) } }
+            }
+        }
+        .padding(.top, 70)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { close() }  // a click on the empty glass
+        .onAppear { typing = true }
+    }
+
+    private func section(_ title: String, _ apps: [AppEntry], selectable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase).padding(.leading, 12)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 0), count: LauncherModel.columns), spacing: 14) {
+                ForEach(Array(apps.enumerated()), id: \.element.id) { i, app in
+                    let resting = zen.on && Zen.blocks(app.name, list: store.config.zenApps)
+                    Button {
+                        if !resting {
+                            openApp(app.path)
+                            close()
+                        }
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(nsImage: model.icon(app.path)).resizable().frame(width: 72, height: 72)
+                            Text(app.name).font(.system(size: 12)).lineLimit(1).frame(width: cell - 14)
+                            Circle().fill(Color.primary.opacity(running.paths.contains(app.path) ? 0.7 : 0)).frame(width: 4, height: 4)
+                        }
+                        .padding(.vertical, 8).frame(width: cell - 6)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(selectable && i == model.selection && !model.query.isEmpty ? 0.14 : 0)))
+                        .opacity(resting ? 0.3 : 1)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(resting ? "Resting while Zen is on" : app.name)
+                    .contextMenu {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
+                        if let p = store.pinnedApps.first(where: { $0.path == app.path }) { Button("Remove from Favourites") { store.unpin(p) } } else { Button("Add to Favourites") { store.pin(path: app.path) } }
+                    }
+                    .id(selectable ? app.id : app.id + title)
+                }
+            }
+        }
+    }
+}
+
+/// A Liquid Glass capsule or card (frosted before macOS 26).
+struct Glassy: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}

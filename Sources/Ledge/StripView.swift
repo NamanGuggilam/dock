@@ -526,6 +526,11 @@ struct AppsTile: View {
             VStack(alignment: .leading, spacing: 14) {
                 AppGrid(title: "Favourites", paths: favourites, empty: "Drop an app on Ledge, or add one in Settings.") { open = false }
                 AppGrid(title: "Most used", paths: Usage.mostUsed(usage.counts, excluding: favourites, limit: 10), empty: "Apps you use often will show up here.") { open = false }
+                Button {
+                    open = false
+                    Launcher.shared.open()
+                } label: { Label("All Apps", systemImage: "square.grid.3x3").frame(maxWidth: .infinity) }
+                    .controlSize(.large).help("Every app, full screen (Option-Space from anywhere)")
             }
             .padding(14).environmentObject(store)
         }

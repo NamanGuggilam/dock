@@ -339,7 +339,8 @@ final class Usage: ObservableObject {
     private init() { counts = (UserDefaults.standard.dictionary(forKey: Usage.key) as? [String: Int]) ?? [:] }
 
     func used(_ path: String) {
-        guard path.hasSuffix(".app"), path != Bundle.main.bundlePath else { return }
+        // System helpers (the login window, and the like) are not apps you chose to use.
+        guard path.hasSuffix(".app"), path != Bundle.main.bundlePath, !path.hasPrefix("/System/Library/") || path.hasSuffix("/Finder.app") else { return }
         counts[path, default: 0] += 1
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in UserDefaults.standard.set(self?.counts, forKey: Usage.key) }
