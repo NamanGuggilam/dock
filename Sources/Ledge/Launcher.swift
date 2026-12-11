@@ -336,7 +336,7 @@ struct LauncherView: View {
                     .help(resting ? "Resting while Zen is on" : app.name)
                     .contextMenu {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
-                        if let p = store.pinnedApps.first(where: { $0.path == app.path }) { Button("Remove from Favourites") { store.unpin(p) } } else { Button("Add to Favourites") { store.pin(path: app.path) } }
+                        Button(store.isFavourite(app.path) ? "Remove from Favourites" : "Add to Favourites") { store.setFavourite(app.path, !store.isFavourite(app.path)) }
                     }
                     .id(selectable ? app.id : app.id + title)
                 }

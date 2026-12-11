@@ -1,17 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// The settings window (the gear tile, or right-click the strip).
+/// The Dock Manager window: the docks on the left, the chosen dock's Items, Style, Position and Behaviour on the
+/// right, and Ledge's own settings under "General". (The gear tile, or right-click a dock.)
 final class SettingsWindow {
     static let shared = SettingsWindow()
     private var window: NSWindow?
+    let model = ManagerModel()
 
-    func show() {
+    func show(dock: UUID? = nil) {
+        if let dock { model.selection = dock }
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 620), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-            w.title = "Ledge Settings"
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Ledge Dock Manager"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsView().environmentObject(Store.shared))
+            w.contentView = NSHostingView(rootView: ManagerView(model: model).environmentObject(Store.shared))
+            w.contentMinSize = NSSize(width: 760, height: 520)
             w.center()
             window = w
         }
@@ -20,52 +24,310 @@ final class SettingsWindow {
     }
 }
 
-struct SettingsView: View {
+final class ManagerModel: ObservableObject {
+    /// The chosen dock; nil is "General".
+    @Published var selection: UUID?
+    @Published var tab = 0
+}
+
+struct ManagerView: View {
+    @ObservedObject var model: ManagerModel
     @EnvironmentObject var store: Store
-    @ViewState private var city = Store.shared.config.city
 
     var body: some View {
-        TabView {
-            look.tabItem { Label("Look", systemImage: "sparkles") }
-            behaviour.tabItem { Label("Behaviour", systemImage: "slider.horizontal.3") }
-            tiles.tabItem { Label("Tiles", systemImage: "square.grid.2x2") }
-            apps.tabItem { Label("Apps and Folders", systemImage: "app.badge") }
+        HStack(spacing: 0) {
+            sidebar.frame(width: 230)
+            Divider()
+            Group {
+                if let id = model.selection, let dock = store.dock(id) { DockEditor(dock: dock, tab: $model.tab) } else { GeneralSettings() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(16)
-        .frame(width: 560, height: 620)
+        .frame(minWidth: 760, minHeight: 520)
     }
 
-    private var look: some View {
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Docks").font(.headline)
+                Spacer()
+                Menu {
+                    Button("Empty Dock") { model.selection = store.addDock() }
+                    Button("Clock Dock") { model.selection = store.addDock(name: "Clock", items: [.widget("flipClock")]) }
+                    Button("Music Dock") { model.selection = store.addDock(name: "Music", items: [.widget("nowPlaying")]) }
+                    Button("Apps Dock") { model.selection = store.addDock(name: "Apps", items: store.config.favourites.prefix(8).map(DockItem.app)) }
+                    Button("Copy of the Mac's Dock") { model.selection = store.addDock(name: "Mac Dock", items: (["/System/Library/CoreServices/Finder.app"] + DockControl.dockApps()).map(DockItem.app) + [.widget("trash")]) }
+                } label: { Image(systemName: "plus") }
+                .menuStyle(.borderlessButton).frame(width: 30).help("Add a dock")
+            }
+            .padding(.bottom, 4)
+            row(title: "General", subtitle: "Ledge's own settings", symbol: "gearshape", selected: model.selection == nil) { model.selection = nil }
+            Divider().padding(.vertical, 4)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(store.config.docks) { d in
+                        row(title: d.name, subtitle: d.placeLabel, symbol: d.floating ? "rectangle.dashed" : "dock.rectangle", selected: model.selection == d.id, count: d.items.count, visible: d.visible, toggle: { store.update(d.id) { $0.visible.toggle() } }) { model.selection = d.id }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+    }
+
+    private func row(title: String, subtitle: String, symbol: String, selected: Bool, count: Int? = nil, visible: Bool? = nil, toggle: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let count { Text("\(count)").font(.system(size: 10.5)).foregroundStyle(.tertiary).monospacedDigit() }
+            if let visible, let toggle {
+                Button(action: toggle) { Image(systemName: visible ? "eye" : "eye.slash").foregroundStyle(visible ? Color.primary : Color.secondary) }.buttonStyle(.plain).help(visible ? "Hide this dock" : "Show this dock")
+            }
+        }
+        .padding(.vertical, 6).padding(.horizontal, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.accentColor.opacity(0.28) : Color.clear))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+    }
+}
+
+/// One dock: Items, Style, Position, Behaviour.
+struct DockEditor: View {
+    let dock: Dock
+    @Binding var tab: Int
+    @EnvironmentObject var store: Store
+    @ViewState private var link = ""
+
+    private func set(_ change: @escaping (inout Dock) -> Void) { store.update(dock.id, change) }
+    private func bind<T>(_ path: WritableKeyPath<Dock, T>) -> Binding<T> {
+        Binding(get: { dock[keyPath: path] }, set: { v in store.update(dock.id) { $0[keyPath: path] = v } })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField("Name", text: bind(\.name)).textFieldStyle(.plain).font(.title3.weight(.semibold))
+                Spacer()
+                Text("\(dock.items.count) item\(dock.items.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+                if !dock.main { Button(role: .destructive) { store.removeDock(dock.id) } label: { Image(systemName: "trash") }.help("Delete this dock") }
+            }
+            Picker("", selection: $tab) {
+                Text("Items").tag(0)
+                Text("Style").tag(1)
+                Text("Position").tag(2)
+                Text("Behaviour").tag(3)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
+            switch tab {
+            case 1: style
+            case 2: position
+            case 3: behaviour
+            default: items
+            }
+        }
+        .padding(16)
+    }
+
+    // ── Items ──────────────────────────────────────────────────────────────
+    private var items: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("On this dock").font(.caption).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(dock.items) { item in itemRow(item) }
+                        if dock.items.isEmpty { Text("Nothing yet. Add widgets from the right, or apps, folders and links below.").font(.caption).foregroundStyle(.tertiary).padding(8) }
+                    }
+                }
+                HStack {
+                    Button("Add App…") { for u in pickFiles(apps: true) { store.addItem(.app(u.path), to: dock.id) } }
+                    Button("Add Folder…") { for u in pickFiles(apps: false) { store.addItem(.folder(u.path), to: dock.id) } }
+                }
+                HStack {
+                    TextField("Add a link (github.com)", text: $link).textFieldStyle(.roundedBorder).onSubmit(addLink)
+                    Button("Add", action: addLink).disabled(LinkTile.address(link) == nil)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Widgets").font(.caption).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(WidgetRegistry.categories, id: \.self) { cat in
+                            let defs = WidgetRegistry.all.filter { $0.category == cat }
+                            if !defs.isEmpty {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(cat).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                                    ForEach(defs) { def in
+                                        let has = dock.items.contains { $0.kind == .widget && $0.value == def.id }
+                                        HStack(spacing: 8) {
+                                            Image(systemName: def.symbol).frame(width: 18).foregroundStyle(.secondary)
+                                            Text(def.name).font(.system(size: 12)).lineLimit(1)
+                                            Spacer(minLength: 0)
+                                            Button { has ? set { $0.items.removeAll { $0.kind == .widget && $0.value == def.id } } : store.addItem(.widget(def.id), to: dock.id) } label: {
+                                                Image(systemName: has ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(has ? Color.green : Color.accentColor)
+                                            }
+                                            .buttonStyle(.plain).help(has ? "Remove from this dock" : "Add to this dock")
+                                        }
+                                        .padding(.vertical, 3)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(width: 270)
+        }
+    }
+
+    private func addLink() {
+        guard let address = LinkTile.address(link) else { return }
+        store.addItem(DockItem(kind: .link, value: address, title: LinkTile.host(address)), to: dock.id)
+        link = ""
+    }
+
+    private func itemRow(_ item: DockItem) -> some View {
+        let def = item.kind == .widget ? WidgetRegistry.byID[item.value] : nil
+        return HStack(spacing: 8) {
+            Group {
+                switch item.kind {
+                case .widget: Image(systemName: def?.symbol ?? "questionmark.square.dashed").foregroundStyle(.secondary)
+                case .link: Image(systemName: "link").foregroundStyle(.secondary)
+                default: Image(nsImage: NSWorkspace.shared.icon(forFile: item.value)).resizable()
+                }
+            }
+            .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(item.kind == .widget ? (def?.name ?? item.value) : item.kind == .link ? (item.title.isEmpty ? item.value : item.title) : appName(item.value)).font(.system(size: 12.5)).lineLimit(1)
+                Text(item.kind == .widget ? "Widget" : item.kind == .app ? "Application" : item.kind == .folder ? "Folder" : "Link").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button { store.moveItem(item.id, in: dock.id, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(dock.items.first == item).help("Move earlier")
+            Button { store.moveItem(item.id, in: dock.id, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(dock.items.last == item).help("Move later")
+            Button { store.removeItem(item.id, from: dock.id) } label: { Image(systemName: "minus.circle") }.help("Remove")
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, 4).padding(.horizontal, 8)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    // ── Style ──────────────────────────────────────────────────────────────
+    private var style: some View {
         Form {
+            Section("Theme") {
+                HStack(spacing: 6) {
+                    ForEach(DockStyle.themes, id: \.name) { theme in
+                        Button(theme.name) { set { d in
+                            // A theme sets the material and colour; your sizes stay.
+                            d.style.backdrop = theme.style.backdrop
+                            d.style.tint = theme.style.tint
+                            d.style.tintStrength = theme.style.tintStrength
+                        } }
+                    }
+                }
+            }
             Section("Material") {
-                Picker("Background", selection: $store.config.backdrop) {
-                    ForEach(Backdrop.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                Toggle("Tint", isOn: Binding(get: { !store.config.tint.isEmpty }, set: { store.config.tint = $0 ? "#5B8DEF" : "" }))
-                if !store.config.tint.isEmpty {
-                    ColorPicker("Colour", selection: Binding(get: { store.config.tintColor ?? .blue }, set: { store.config.tint = $0.hex }), supportsOpacity: false)
-                    slider("Strength", $store.config.tintStrength, 0.05...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
+                Picker("Background", selection: bind(\.style.backdrop)) { ForEach(Backdrop.allCases, id: \.self) { Text($0.label).tag($0) } }
+                Toggle("Tint", isOn: Binding(get: { !dock.style.tint.isEmpty }, set: { on in set { $0.style.tint = on ? "#5B8DEF" : "" } }))
+                if !dock.style.tint.isEmpty {
+                    ColorPicker("Colour", selection: Binding(get: { dock.style.tintColor ?? .blue }, set: { c in set { $0.style.tint = c.hex } }), supportsOpacity: false)
+                    slider("Strength", bind(\.style.tintStrength), 0.05...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
                 }
             }
-            Section("Shape") {
-                slider("Tile size", $store.config.tile, 36...88, step: 2) { "\(Int($0)) pt" }
-                slider("Gap", $store.config.gap, 0...20, step: 1) { "\(Int($0)) pt" }
-                slider("Corner", $store.config.radius, 0...44, step: 1) { "\(Int($0)) pt" }
-            }
-            Section("Place") {
-                Picker("Edge", selection: $store.config.edge) { ForEach(Edge.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
-                Picker("Along the edge", selection: $store.config.align) { ForEach(Align.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+            Section("Size") {
+                presets("Icon size", bind(\.style.tile), [("Small", 44), ("Medium", 58), ("Large", 70), ("Huge", 84)])
+                slider("", bind(\.style.tile), 36...96, step: 2) { "\(Int($0)) pt" }
+                presets("Spacing", bind(\.style.gap), [("Tight", 2), ("Default", 6), ("Roomy", 10), ("Spacious", 16)])
+                slider("", bind(\.style.gap), 0...24, step: 1) { "\(Int($0)) pt" }
+                presets("Thickness", bind(\.style.pad), [("Thin", 4), ("Standard", 8), ("Thick", 14)])
+                slider("", bind(\.style.pad), 2...24, step: 1) { "\(Int(dock.style.tile + $0 * 2)) pt" }
+                slider("Corner", bind(\.style.radius), 0...48, step: 1) { "\(Int($0)) pt" }
             }
         }
         .formStyle(.grouped)
     }
 
+    // ── Position ───────────────────────────────────────────────────────────
+    private var position: some View {
+        Form {
+            Section {
+                Picker("This dock is", selection: bind(\.floating)) {
+                    Text("Pinned to a screen edge").tag(false)
+                    Text("Floating").tag(true)
+                }
+                .pickerStyle(.radioGroup)
+            }
+            if dock.floating {
+                Section("Floating") {
+                    Picker("Direction", selection: bind(\.vertical)) {
+                        Text("Horizontal").tag(false)
+                        Text("Vertical").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Drag the dock by its edge or the space between tiles to put it anywhere. It remembers where you left it.").font(.caption).foregroundStyle(.secondary)
+                    Button("Put It Back at the Top") { set { $0.x = nil; $0.y = nil } }
+                }
+            } else {
+                Section("Pinned") {
+                    Picker("Edge", selection: bind(\.edge)) { ForEach(Edge.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                    Picker("Along the edge", selection: bind(\.align)) { ForEach(Align.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // ── Behaviour ──────────────────────────────────────────────────────────
     private var behaviour: some View {
         Form {
             Section("When the pointer is elsewhere") {
-                Picker("Ledge should", selection: $store.config.rest) { ForEach(Rest.allCases, id: \.self) { Text($0.label).tag($0) } }
-                Toggle("Stay above windows", isOn: $store.config.aboveWindows).disabled(store.config.rest != .shown)
+                Picker("This dock should", selection: bind(\.rest)) {
+                    ForEach(Rest.allCases.filter { !(dock.floating && $0 == .hide) }, id: \.self) { Text($0.label).tag($0) }
+                }
+                Toggle("Stay above windows", isOn: bind(\.aboveWindows)).disabled(dock.rest != .shown)
+                if dock.floating { Text("A floating dock can stay visible or shrink to a button; hiding off the screen needs an edge.").font(.caption).foregroundStyle(.secondary) }
             }
+            Section("Apps") {
+                Toggle("Also show open apps that are not on this dock", isOn: bind(\.showRunning))
+            }
+            Section {
+                Toggle("Show this dock", isOn: bind(\.visible))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double, _ format: @escaping (Double) -> String) -> some View {
+        HStack {
+            if !title.isEmpty { Text(title) }
+            Slider(value: value, in: range, step: step)
+            Text(format(value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
+        }
+    }
+
+    private func presets(_ title: String, _ value: Binding<Double>, _ options: [(String, Double)]) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            ForEach(options, id: \.0) { name, v in
+                Button(name) { value.wrappedValue = v }.buttonStyle(.bordered).tint(value.wrappedValue == v ? .accentColor : nil)
+            }
+        }
+    }
+}
+
+/// Ledge's own settings (not one dock's).
+struct GeneralSettings: View {
+    @EnvironmentObject var store: Store
+    @ViewState private var city = Store.shared.config.city
+
+    var body: some View {
+        Form {
             Section("The Mac's Dock") {
                 Toggle("Replace the Mac's Dock", isOn: Binding(get: { store.config.replaceDock }, set: { store.setReplaceDock($0) }))
                 Text("The Mac's own Dock is kept hidden while Ledge runs, and comes back when you turn this off or quit Ledge.").font(.caption).foregroundStyle(.secondary)
@@ -81,17 +343,13 @@ struct SettingsView: View {
                 TextField("Apps closed in Zen", text: Binding(get: { store.config.zenApps.joined(separator: ", ") }, set: { store.config.zenApps = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }), axis: .vertical)
                 Text("Zen quiets Ledge, Lumen and NotchPad together. Apps whose name has one of these words are closed while it is on. Lumen has its own list of sites.").font(.caption).foregroundStyle(.secondary)
             }
-            Section("Badges") {
+            Section("Badges and minimised windows") {
                 Toggle("Show notification badges on apps", isOn: Binding(get: { store.config.badges }, set: { on in
                     store.config.badges = on
                     if on && !Badges.shared.trusted { Badges.shared.askPermission() }
                     Badges.shared.set(on: on)
                 }))
-                Text("macOS only lets Ledge read badges with Accessibility permission (System Settings, Privacy & Security, Accessibility). Apple's own apps such as Mail and Messages may not report one.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Focus timer") {
-                Stepper("Focus for \(store.config.focusMinutes) minutes", value: $store.config.focusMinutes, in: 5...120, step: 5)
-                Stepper("Break for \(store.config.breakMinutes) minutes", value: $store.config.breakMinutes, in: 1...30)
+                Text("Badges and the Minimised button read other apps through Accessibility (System Settings, Privacy & Security, Accessibility).").font(.caption).foregroundStyle(.secondary)
             }
             Section("Weather") {
                 HStack {
@@ -100,59 +358,24 @@ struct SettingsView: View {
                 }
                 Text("The city name is sent to Open-Meteo to get its weather. Nothing else leaves your Mac.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Favourite apps") {
+                ForEach(store.config.favourites, id: \.self) { path in
+                    HStack(spacing: 8) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 22, height: 22)
+                        Text(appName(path)).lineLimit(1)
+                        Spacer()
+                        Button { store.moveFavourite(path, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(store.config.favourites.first == path)
+                        Button { store.moveFavourite(path, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(store.config.favourites.last == path)
+                        Button { store.setFavourite(path, false) } label: { Image(systemName: "minus.circle") }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Button("Add App…") { for u in pickFiles(apps: true) { store.setFavourite(u.path, true) } }
+            }
             Section {
                 Button("Quit Ledge") { NSApp.terminate(nil) }
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var tiles: some View {
-        Form {
-            Section("Show on Ledge") {
-                ForEach(Widget.allCases, id: \.self) { w in
-                    Toggle(w.label, isOn: Binding(get: { !store.config.hidden.contains(w) }, set: { _ in store.toggle(w) }))
-                }
-            }
-            Section("App icons on Ledge itself") {
-                Picker("Show", selection: $store.config.appsOnStrip) { ForEach(AppsOnStrip.allCases, id: \.self) { Text($0.label).tag($0) } }
-                Text("The Apps and Open buttons always hold every app, so the strip can stay short.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private var apps: some View {
-        Form {
-            Section("Favourite apps") {
-                ForEach(store.pinnedApps) { p in row(p, among: store.pinnedApps) }
-                Button("Add App…") { pickToAdd(apps: true, into: store) }
-            }
-            Section("Folders") {
-                ForEach(store.pinnedFolders) { p in row(p, among: store.pinnedFolders) }
-                Button("Add Folder…") { pickToAdd(apps: false, into: store) }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func row(_ p: Pinned, among group: [Pinned]) -> some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: p.path)).resizable().frame(width: 22, height: 22)
-            Text(p.name).lineLimit(1)
-            Spacer()
-            Button { store.move(p, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(group.first == p).help("Move earlier")
-            Button { store.move(p, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(group.last == p).help("Move later")
-            Button { store.unpin(p) } label: { Image(systemName: "minus.circle") }.help("Remove")
-        }
-        .buttonStyle(.borderless)
-    }
-
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double, _ format: @escaping (Double) -> String) -> some View {
-        HStack {
-            Text(title)
-            Slider(value: value, in: range, step: step)
-            Text(format(value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-        }
     }
 }

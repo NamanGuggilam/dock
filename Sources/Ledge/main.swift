@@ -15,10 +15,6 @@ if args.contains("--self-test") {
     check("strip length: what the tiles need", StripController.length(content: 420, available: 2000) == 420)
     check("strip length: capped to the screen", StripController.length(content: 4000, available: 900) == 900 - 16)
     check("running apps: the ones not pinned come after, once each", RunningApps.extras(running: ["/a.app", "/b.app", "/c.app", "/b.app"], pinned: ["/a.app"]) == ["/b.app", "/c.app"])
-    check("starting apps: Finder first, no repeats", { () -> Bool in
-        let pins = Store.startingPins(keeping: [Pinned(path: "/System/Library/CoreServices/Finder.app"), Pinned(path: "/tmp")]).map(\.path)
-        return pins.first == "/System/Library/CoreServices/Finder.app" && pins.last == "/tmp" && Set(pins).count == pins.count
-    }())
     check("most used: by count, favourites and missing apps left out", Usage.mostUsed(["/a.app": 5, "/b.app": 9, "/c.app": 2, "/gone.app": 50], excluding: ["/a.app"], limit: 5, exists: { $0 != "/gone.app" }) == ["/b.app", "/c.app"])
     check("placement: centre, start and end along the bottom", { () -> Bool in
         let area = NSRect(x: 0, y: 0, width: 1000, height: 600)
@@ -32,11 +28,42 @@ if args.contains("--self-test") {
         return at(500, 1, false) && !at(500, 40, false) && !at(50, 1, false) && at(500, 40, true) && at(500, 2, true) && !at(500, 200, true)
     }())
     check("auto-hide: something of ours open keeps it up", StripController.shouldShow(pointer: NSPoint(x: 0, y: 500), strip: NSRect(x: 300, y: 8, width: 400, height: 74), screen: NSRect(x: 0, y: 0, width: 1000, height: 600), edge: .bottom, revealed: true, busy: true))
-    check("settings: an older save takes defaults for new keys", { () -> Bool in
-        let old = Data(#"{"edge":"left","pinned":[],"hidden":["weather"]}"#.utf8)
-        guard let c = try? JSONDecoder().decode(Config.self, from: old) else { return false }
-        return c.version == 1 && c.edge == .left && c.rest == .hide && c.tile == 58 && c.hidden == [.weather]
+    check("settings: a single-dock save becomes docks (main keeps its tiles and place; a clock and a music dock are added)", { () -> Bool in
+        let old = Data(#"{"version":2,"edge":"left","rest":"shown","tile":70,"hidden":["weather","pomodoro"],"pinned":[{"path":"/System/Applications/Notes.app"},{"path":"/tmp"}],"appsOnStrip":"none","zenApps":["TV"]}"#.utf8)
+        guard let c = ConfigCodec.decode(old, dockApps: { ["/System/Applications/Calculator.app"] }), let main = c.docks.first else { return false }
+        let widgets = main.items.filter { $0.kind == .widget }.map(\.value)
+        return c.version == 3 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
+            && !widgets.contains("weather") && widgets.contains("apps") && widgets.last == "settings"
+            && main.items.contains { $0.kind == .folder && $0.value == "/tmp" } && !main.items.contains { $0.kind == .app }
+            && c.favourites == ["/System/Library/CoreServices/Finder.app", "/System/Applications/Calculator.app", "/System/Applications/Notes.app"]
+            && c.zenApps == ["TV"] && c.docks.count == 3 && c.docks[1].floating && c.docks[1].items.map(\.value) == ["flipClock"] && c.docks[2].items.map(\.value) == ["nowPlaying"]
     }())
+    check("settings: a current save round trips, and keys a newer build adds take their defaults", { () -> Bool in
+        var c = Config.starting(favourites: ["/a.app"], downloads: "/tmp")
+        c.docks[0].style.tint = "#112233"
+        guard let data = try? JSONEncoder().encode(c), let back = ConfigCodec.decode(data), back.docks == c.docks, back.favourites == c.favourites else { return false }
+        let sparse = Data(#"{"version":3,"docks":[{"name":"X","items":[{"kind":"widget","value":"clock"}],"style":{"tile":40}}]}"#.utf8)
+        guard let s = ConfigCodec.decode(sparse), let d = s.docks.first else { return false }
+        return d.name == "X" && d.style.tile == 40 && d.style.gap == 6 && d.edge == .bottom && d.items.first?.value == "clock" && s.replaceDock
+    }())
+    check("docks: a floating dock stays on the screen and opens popovers away from its nearest edge", { () -> Bool in
+        let area = NSRect(x: 0, y: 0, width: 1000, height: 600), size = NSSize(width: 200, height: 70)
+        let off = StripController.float(x: 5000, y: -50, size: size, in: area, slot: 0)
+        let unplaced = StripController.float(x: nil, y: nil, size: size, in: area, slot: 1)
+        return off.maxX == 1000 && off.minY == 0 && area.contains(unplaced)
+            && StripController.nearestEdge(of: NSRect(x: 0, y: 500, width: 200, height: 70), in: area, vertical: false) == .top
+            && StripController.nearestEdge(of: NSRect(x: 900, y: 100, width: 70, height: 200), in: area, vertical: true) == .right
+    }())
+    check("docks: every starting widget is in the catalogue, with no id twice", Set((Config.mainWidgets + ["trash", "settings", "flipClock", "nowPlaying"])).isSubset(of: Set(WidgetRegistry.all.map(\.id))) && Set(WidgetRegistry.all.map(\.id)).count == WidgetRegistry.all.count && WidgetRegistry.all.allSatisfy { WidgetRegistry.categories.contains($0.category) })
+    check("docks: items of one kind sit together (widgets, apps, folders and links, then Trash and Settings)", StripView.group(.widget("clock")) == 0 && StripView.group(.app("/a.app")) == 1 && StripView.group(.folder("/tmp")) == 2 && StripView.group(.widget("trash")) == 3)
+    check("flip clock: four digits, 12- and 24-hour", { () -> Bool in
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let at = { (h: Int, m: Int) in cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: h, minute: m))! }
+        return FlipClockTile.digits(at(13, 5), twentyFour: false, calendar: cal) == [0, 1, 0, 5] && FlipClockTile.digits(at(13, 5), twentyFour: true, calendar: cal) == [1, 3, 0, 5] && FlipClockTile.digits(at(0, 30), twentyFour: false, calendar: cal) == [1, 2, 3, 0]
+    }())
+    check("now playing: progress is a share of the track, and nothing when unknown", NowPlayingTile.fraction(elapsed: 30, duration: 120) == 0.25 && NowPlayingTile.fraction(elapsed: nil, duration: 120) == 0 && NowPlayingTile.fraction(elapsed: 500, duration: 120) == 1)
+    check("links: what is typed becomes an address, or is refused", LinkTile.address("github.com") == "https://github.com" && LinkTile.address("http://a.example/x") == "http://a.example/x" && LinkTile.address("not a link") == nil && LinkTile.address("") == nil && LinkTile.host("https://www.github.com/x") == "github.com")
     check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
     check("zen: whole words close an app, parts of words do not", Zen.blocks("Apple TV", list: ["TV"]) && Zen.blocks("Crunchyroll", list: ["crunchyroll"]) && Zen.blocks("Prime Video", list: ["Prime Video"]) && !Zen.blocks("Activity Monitor", list: ["TV", "Max"]) && !Zen.blocks("Maxon Cinema", list: ["Max"]) && !Zen.blocks("Notes", list: []))
     check("zen: the state file round trips with its task, and a missing one is off", { () -> Bool in
@@ -72,7 +99,6 @@ if args.contains("--self-test") {
     check("weather: codes map to a symbol and a word", Weather.look(0).word == "Clear" && Weather.look(63).symbol == "cloud.rain" && Weather.look(nil).word == "Weather")
     check("system: processor ticks are readable", SystemStats.cpuTicks().map { $0.total >= $0.busy } ?? false)
     check("system: memory use is a share", SystemStats.memoryUsed().map { $0 > 0 && $0 <= 1 } ?? false)
-    check("pinned: an app is an app, a folder is not", Pinned(path: "/System/Applications/Notes.app").isApp && !Pinned(path: "/tmp").isApp)
     check("folder list: newest first, hidden files left out", { () -> Bool in
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-selftest-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

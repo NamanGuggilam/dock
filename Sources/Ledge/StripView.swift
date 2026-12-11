@@ -5,94 +5,121 @@ import UniformTypeIdentifiers
 // Without full Xcode, @State is a macro the toolchain cannot expand: this alias is the property wrapper itself.
 typealias ViewState = State
 
-/// The strip. At the start, two buttons hold your apps so the strip stays short: Apps (favourites and most used)
-/// and Open (what is running). Then the live tiles, then (only if you ask for them in Settings) app icons, then your
-/// folders, the Trash and the Settings button. Files dropped on it are pinned (apps, folders) or put on the shelf.
+/// Which screen edge the dock a tile is on sits at (or is nearest to): popovers open away from it.
+private struct DockEdgeKey: EnvironmentKey { static let defaultValue: Edge = .bottom }
+/// The dock a tile is on.
+private struct DockIDKey: EnvironmentKey { static let defaultValue: UUID? = nil }
+extension EnvironmentValues {
+    var dockEdge: Edge {
+        get { self[DockEdgeKey.self] }
+        set { self[DockEdgeKey.self] = newValue }
+    }
+    var dockID: UUID? {
+        get { self[DockIDKey.self] }
+        set { self[DockIDKey.self] = newValue }
+    }
+}
+
+/// A dock: its items in order (widgets, apps, folders, links), then, if asked, the other running apps. A thin line
+/// separates one kind of thing from the next. Files dropped on it are added (apps, folders) or put on the shelf.
 struct StripView: View {
+    let dockID: UUID
+    @ObservedObject var metrics: StripMetrics
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
-    @ObservedObject var metrics = StripMetrics.shared
     @ObservedObject var zen = Zen.shared
 
     var body: some View {
-        let c = store.config
-        let tile = CGFloat(c.tile)
-        let vertical = c.edge.vertical
-        let layout = vertical ? AnyLayout(VStackLayout(spacing: c.gap)) : AnyLayout(HStackLayout(spacing: c.gap))
-        let favourites = c.appsOnStrip == .none ? [] : store.pinnedApps
-        let extras = c.appsOnStrip == .all ? RunningApps.extras(running: running.paths, pinned: store.pinnedApps.map(\.path)) : []
-        Group {
+        if let dock = store.dock(dockID) { content(dock) }
+    }
+
+    private func content(_ dock: Dock) -> some View {
+        let tile = CGFloat(dock.style.tile)
+        let vertical = dock.isVertical
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: dock.style.gap)) : AnyLayout(HStackLayout(spacing: dock.style.gap))
+        let items = store.items(of: dock)
+        let onDock = items.filter { $0.kind == .app }.map(\.value)
+        let extras = dock.showRunning && !zen.on ? RunningApps.extras(running: running.paths, pinned: onDock) : []
+        return Group {
             if metrics.collapsed {
-                // Shrunk to one button: the pointer on it brings the whole strip back.
+                // Shrunk to one button: the pointer on it brings the whole dock back.
                 Image(systemName: "square.grid.2x2").font(.system(size: tile * 0.32, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(vertical ? .vertical : .horizontal, showsIndicators: false) {
                     layout {
-                        ForEach(store.widgets, id: \.self) { w in
-                            widget(w).frame(width: tile, height: tile)
+                        ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                            if i > 0, StripView.group(items[i - 1]) != StripView.group(item) { Separator(vertical: vertical, tile: tile) }
+                            ItemView(item: item, dockID: dockID, tile: tile, vertical: vertical)
                         }
-                        if !favourites.isEmpty || !extras.isEmpty {
+                        if !extras.isEmpty {
                             Separator(vertical: vertical, tile: tile)
-                            ForEach(favourites) { p in AppTile(path: p.path, pinned: p).frame(width: tile, height: tile) }
-                            ForEach(extras, id: \.self) { path in AppTile(path: path, pinned: nil).frame(width: tile, height: tile) }
+                            ForEach(extras, id: \.self) { path in AppTile(path: path, item: nil).frame(width: tile, height: tile) }
                         }
-                        if !store.pinnedFolders.isEmpty || store.showsTrash || store.showsSettings { Separator(vertical: vertical, tile: tile) }
-                        ForEach(store.pinnedFolders) { p in
-                            FolderTile(item: p).frame(width: tile, height: tile)
-                        }
-                        if store.showsTrash { TrashTile().frame(width: tile, height: tile) }
-                        if store.showsSettings { SettingsTile().frame(width: tile, height: tile) }
                     }
-                    .padding(StripController.pad)
-                    .background(GeometryReader { g in Color.clear.onAppear { StripMetrics.shared.content = g.size }.onChange(of: g.size) { _, size in StripMetrics.shared.content = size } })
+                    .padding(dock.style.pad)
+                    .background(GeometryReader { g in Color.clear.onAppear { metrics.content = g.size }.onChange(of: g.size) { _, size in metrics.content = size } })
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(GlassBackground(config: c))
+        .modifier(GlassBackground(style: dock.style))
+        .environment(\.dockEdge, metrics.edge)
+        .environment(\.dockID, dockID)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            loadURLs(providers) { store.add(urls: $0) }
+            loadURLs(providers) { store.add(urls: $0, to: dockID) }
             return true
         }
         .contextMenu { StripMenu() }
     }
 
-    @ViewBuilder private func widget(_ w: Widget) -> some View {
-        switch w {
-        case .apps: AppsTile()
-        case .zen: ZenTile()
-        case .calculator: CalculatorTile()
-        case .minimized: MinimizedTile()
-        case .open: OpenTile()
-        case .clock: ClockTile()
-        case .weather: WeatherTile()
-        case .pomodoro: PomodoroTile()
-        case .system: SystemTile()
-        case .clipboard: ClipboardTile()
-        case .awake: AwakeTile()
-        case .shelf: ShelfTile()
-        case .trash: TrashTile()
-        case .settings: SettingsTile()
+    /// Items of one group sit together; a line is drawn where the group changes. The Trash and the Settings button
+    /// are a group of their own, at the end.
+    static func group(_ item: DockItem) -> Int {
+        switch item.kind {
+        case .widget: return ["trash", "settings"].contains(item.value) ? 3 : 0
+        case .app: return 1
+        case .folder, .link: return 2
         }
     }
 }
 
-/// The strip's material. Liquid Glass (regular or clear, optionally tinted) where the system has it (macOS 26 and
+/// One item of a dock.
+struct ItemView: View {
+    let item: DockItem
+    let dockID: UUID
+    let tile: CGFloat
+    let vertical: Bool
+
+    var body: some View {
+        switch item.kind {
+        case .widget:
+            if let def = WidgetRegistry.byID[item.value] {
+                // A wide widget takes several tiles along a horizontal dock; on a vertical one it is its compact self.
+                def.make(vertical).frame(width: vertical ? tile : tile * def.span, height: tile)
+            }
+        case .app: AppTile(path: item.value, item: item).frame(width: tile, height: tile)
+        case .folder: FolderTile(item: item).frame(width: tile, height: tile)
+        case .link: LinkTile(item: item).frame(width: tile, height: tile)
+        }
+    }
+}
+
+/// A dock's material. Liquid Glass (regular or clear, optionally tinted) where the system has it (macOS 26 and
 /// later); a frosted material or a solid colour otherwise or by choice.
 struct GlassBackground: ViewModifier {
-    let config: Config
+    let style: DockStyle
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: min(config.radius, (config.tile + StripController.pad * 2) / 2), style: .continuous)
-        let tint = config.tintColor?.opacity(config.tintStrength)
-        switch config.backdrop {
+        let shape = RoundedRectangle(cornerRadius: min(style.radius, (style.tile + style.pad * 2) / 2), style: .continuous)
+        let tint = style.tintColor?.opacity(style.tintStrength)
+        switch style.backdrop {
         case .solid:
-            content.background((config.tintColor ?? Color(nsColor: .windowBackgroundColor)).opacity(max(0.15, config.tintStrength)), in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+            content.background((style.tintColor ?? Color(nsColor: .windowBackgroundColor)).opacity(max(0.15, style.tintStrength)), in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
         case .frosted:
             content.background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
         case .glass, .clearGlass:
             if #available(macOS 26.0, *) {
-                let glass: Glass = config.backdrop == .clearGlass ? .clear : .regular
+                let glass: Glass = style.backdrop == .clearGlass ? .clear : .regular
                 content.glassEffect(tint.map { glass.tint($0) } ?? glass, in: shape)
             } else {
                 content.background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
@@ -101,7 +128,7 @@ struct GlassBackground: ViewModifier {
     }
 }
 
-/// The thin line between the strip's sections.
+/// The thin line between a dock's sections.
 struct Separator: View {
     let vertical: Bool
     let tile: CGFloat
@@ -123,16 +150,17 @@ func loadURLs(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) 
     group.notify(queue: .main) { done(urls) }
 }
 
-/// Right-click anywhere on the strip.
+/// Right-click anywhere on a dock.
 struct StripMenu: View {
+    @Environment(\.dockID) var dockID
     var body: some View {
-        Button("Ledge Settings…") { SettingsWindow.shared.show() }
+        Button("Dock Manager…") { SettingsWindow.shared.show(dock: dockID) }
         Button("Quit Ledge") { NSApp.terminate(nil) }
     }
 }
 
-/// Choose apps or folders to add.
-func pickToAdd(apps: Bool, into store: Store) {
+/// Choose apps or folders in a file panel.
+func pickFiles(apps: Bool) -> [URL] {
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = !apps
@@ -142,7 +170,7 @@ func pickToAdd(apps: Bool, into store: Store) {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
     }
     NSApp.activate(ignoringOtherApps: true)
-    if panel.runModal() == .OK { store.add(urls: panel.urls) }
+    return panel.runModal() == .OK ? panel.urls : []
 }
 
 /// Clicking a tile whose popover is open closes it. A popover also closes by itself on any click outside it, the
@@ -234,6 +262,7 @@ struct ClockTile: View {
 
 // ── Weather ────────────────────────────────────────────────────────────────
 struct WeatherTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var weather = Weather.shared
     @ViewState private var open = false
@@ -249,7 +278,7 @@ struct WeatherTile: View {
         }
         .popTap($open) { city = weather.place }
         .help(weather.temperature == nil ? "Weather: click to set your city" : "\(look.word) in \(weather.place)")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 10) {
                 if let t = weather.temperature {
                     HStack(spacing: 10) {
@@ -273,35 +302,9 @@ struct WeatherTile: View {
     }
 }
 
-// ── Focus timer ────────────────────────────────────────────────────────────
-struct PomodoroTile: View {
-    @ObservedObject var timer = Pomodoro.shared
-    var body: some View {
-        TileBox(active: timer.running && timer.phase == .focus) {
-            ZStack {
-                Circle().stroke(Color.primary.opacity(0.12), lineWidth: 3)
-                Circle().trim(from: 0, to: timer.progress).stroke(timer.phase == .focus ? Color.accentColor : Color.green, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                Text(timer.running || timer.progress > 0 ? String(format: "%d:%02d", timer.remaining / 60, timer.remaining % 60) : "\(timer.total / 60)m")
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1).padding(.horizontal, 6)
-            }
-            .padding(7)
-        }
-        .onTapGesture { timer.toggle() }
-        .help(timer.running ? "\(timer.phase == .focus ? "Focus" : "Break"): click to pause" : "Focus timer: click to start")
-        .contextMenu {
-            Button(timer.running ? "Pause" : "Start") { timer.toggle() }
-            Button("Skip to \(timer.phase == .focus ? "Break" : "Focus")") { timer.skip() }
-            Button("Reset") { timer.reset() }
-            Divider()
-            ForEach([15, 25, 50], id: \.self) { m in Button("Focus for \(m) Minutes") { timer.setFocus(minutes: m) } }
-            Divider()
-            StripMenu()
-        }
-    }
-}
-
 // ── System ─────────────────────────────────────────────────────────────────
 struct SystemTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var stats = SystemStats.shared
     @ViewState private var open = false
@@ -317,7 +320,7 @@ struct SystemTile: View {
         }
         .popTap($open)
         .help("Processor \(pct(stats.cpu)), memory \(pct(stats.memory))" + (stats.battery.map { ", battery \(pct($0))" } ?? ""))
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow { Text("Processor").foregroundStyle(.secondary); Text(pct(stats.cpu)).monospacedDigit() }
                 GridRow { Text("Memory").foregroundStyle(.secondary); Text(pct(stats.memory)).monospacedDigit() }
@@ -353,6 +356,7 @@ struct SystemTile: View {
 
 // ── Clipboard ──────────────────────────────────────────────────────────────
 struct ClipboardTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var clips = ClipboardHistory.shared
     @ViewState private var open = false
@@ -366,7 +370,7 @@ struct ClipboardTile: View {
         }
         .popTap($open)
         .help("Clipboard: the last \(ClipboardHistory.limit) things you copied")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Clipboard").font(.headline)
@@ -411,6 +415,7 @@ struct AwakeTile: View {
 
 // ── File shelf ─────────────────────────────────────────────────────────────
 struct ShelfTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ViewState private var open = false
     @ViewState private var targeted = false
@@ -428,7 +433,7 @@ struct ShelfTile: View {
             loadURLs(providers) { store.addToShelf($0) }
             return true
         }
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Shelf").font(.headline)
@@ -531,7 +536,6 @@ struct AppGrid: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(76), spacing: 6), count: 5), spacing: 10) {
                 ForEach(paths, id: \.self) { path in
                     let isRunning = running.paths.contains(path)
-                    let pinned = store.pinnedApps.first { $0.path == path }
                     Button {
                         openApp(path)
                         done()
@@ -553,7 +557,7 @@ struct AppGrid: View {
                         }
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                         Divider()
-                        if let pinned { Button("Remove from Favourites") { store.unpin(pinned) } } else { Button("Add to Favourites") { store.pin(path: path) } }
+                        Button(store.isFavourite(path) ? "Remove from Favourites" : "Add to Favourites") { store.setFavourite(path, !store.isFavourite(path)) }
                     }
                 }
             }
@@ -561,28 +565,50 @@ struct AppGrid: View {
     }
 }
 
-/// Apps: your favourites, then the apps you use most.
+/// Apps: your favourites, then the apps you use most. The button shows your first four favourites, like a folder.
 struct AppsTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var usage = Usage.shared
     @ViewState private var open = false
 
     var body: some View {
+        let favourites = store.config.favourites.filter { FileManager.default.fileExists(atPath: $0) }
         TileBox(active: open) {
-            Image(systemName: "square.grid.2x2.fill").font(.system(size: 19))
+            if favourites.isEmpty {
+                Image(systemName: "square.grid.2x2.fill").font(.system(size: 19))
+            } else {
+                GeometryReader { g in
+                    let side = (min(g.size.width, g.size.height) - 16) / 2
+                    VStack(spacing: 3) {
+                        ForEach(0..<2, id: \.self) { row in
+                            HStack(spacing: 3) {
+                                ForEach(0..<2, id: \.self) { col in
+                                    let i = row * 2 + col
+                                    if i < favourites.count {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: favourites[i])).resizable().frame(width: side, height: side)
+                                    } else {
+                                        Color.clear.frame(width: side, height: side)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
         .popTap($open)
         .help("Apps: your favourites and the ones you use most")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
-            let favourites = store.pinnedApps.map(\.path)
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 14) {
-                AppGrid(title: "Favourites", paths: favourites, empty: "Drop an app on Ledge, or add one in Settings.") { open = false }
+                AppGrid(title: "Favourites", paths: favourites, empty: "Right-click any app here or in the launcher to add it.") { open = false }
                 AppGrid(title: "Most used", paths: Usage.mostUsed(usage.counts, excluding: favourites, limit: 10), empty: "Apps you use often will show up here.") { open = false }
                 Button {
                     open = false
                     Launcher.shared.open()
                 } label: { Label("All Apps", systemImage: "square.grid.3x3").frame(maxWidth: .infinity) }
-                    .controlSize(.large).help("Every app, full screen (Option-Space from anywhere)")
+                    .controlSize(.large).help("Every app, full screen (Command-Space or Option-Space from anywhere)")
             }
             .padding(14).environmentObject(store)
         }
@@ -591,6 +617,7 @@ struct AppsTile: View {
 
 /// Open: every app that is running.
 struct OpenTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
     @ObservedObject var badges = Badges.shared
@@ -608,7 +635,7 @@ struct OpenTile: View {
         .overlay(alignment: .topTrailing) { if waiting > 0 { BadgeMark(text: "\(waiting)").offset(x: 3, y: -3) } }
         .popTap($open)
         .help("Open apps")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             AppGrid(title: "Open now", paths: running.paths, empty: "No apps are open.") { open = false }.padding(14).environmentObject(store)
         }
     }
@@ -616,6 +643,7 @@ struct OpenTile: View {
 
 /// A small calculator: type or click, = works it out, the answer can be copied.
 struct CalculatorTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ViewState private var open = false
     @ViewState private var text = ""
@@ -630,7 +658,7 @@ struct CalculatorTile: View {
         }
         .popTap($open)
         .help("Calculator")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(spacing: 8) {
                 VStack(alignment: .trailing, spacing: 2) {
                     TextField("0", text: $text).textFieldStyle(.plain).font(.system(size: 20, design: .rounded)).multilineTextAlignment(.trailing).focused($typing)
@@ -677,6 +705,7 @@ struct CalculatorTile: View {
 /// Zen: one switch quiets the whole desktop (this strip, Lumen, NotchPad). Off: click to say what you are working
 /// on (or nothing) and start. On: click to come back.
 struct ZenTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var zen = Zen.shared
     @ViewState private var open = false
@@ -703,7 +732,7 @@ struct ZenTile: View {
         .onAppear { PopCenter.closers[guardID] = { if open { open = false } } }
         .onDisappear { PopCenter.closers[guardID] = nil }
         .help(zen.on ? (zen.task.isEmpty ? "Zen is on: click to come back" : "Zen: \(zen.task). Click to come back") : "Zen: quiet everything and keep only what you are working on")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Zen").font(.headline)
                 TextField("What are you working on? (ACT prep, physics paper…)", text: $task).textFieldStyle(.roundedBorder).frame(width: 300).focused($typing).onSubmit { start() }
@@ -732,6 +761,7 @@ struct ZenTile: View {
 /// Minimised windows: the Dock keeps them at its end; here they are behind one button. Click a window to bring it
 /// back. (Reading other apps' windows needs Accessibility permission.)
 struct MinimizedTile: View {
+    @Environment(\.dockEdge) var dockEdge
     @EnvironmentObject var store: Store
     @ObservedObject var windows = MinimizedWindows.shared
     @ViewState private var open = false
@@ -750,7 +780,7 @@ struct MinimizedTile: View {
             windows.refresh()
         }
         .help(windows.trusted ? "Minimised windows" : "Minimised windows: needs Accessibility permission (click)")
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Minimised").font(.headline)
                 if !windows.trusted {
@@ -788,27 +818,28 @@ struct MinimizedTile: View {
 }
 
 struct SettingsTile: View {
+    @Environment(\.dockID) var dockID
     var body: some View {
         TileBox {
             Image(systemName: "gearshape").font(.system(size: 19))
         }
-        .onTapGesture { SettingsWindow.shared.show() }
-        .help("Ledge settings")
+        .onTapGesture { SettingsWindow.shared.show(dock: dockID) }
+        .help("Dock Manager: docks, widgets, look and behaviour")
     }
 }
 
-// ── Apps: yours, and whatever else is running ──────────────────────────────
+// ── An app on a dock ───────────────────────────────────────────────────────
 struct AppTile: View {
     let path: String
-    /// nil: running but not kept in Ledge.
-    let pinned: Pinned?
+    /// nil: running but not kept on this dock.
+    let item: DockItem?
+    @Environment(\.dockID) var dockID
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
     @ObservedObject var badges = Badges.shared
 
     var body: some View {
         let isRunning = running.paths.contains(path)
-        let name = FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
         TileBox(active: running.frontmost == path) {
             ZStack(alignment: .bottom) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().aspectRatio(contentMode: .fit).padding(5)
@@ -817,53 +848,94 @@ struct AppTile: View {
                 if isRunning { Circle().fill(Color.primary.opacity(0.75)).frame(width: 4, height: 4).padding(.bottom, 1.5) }
             }
         }
-        .onTapGesture { open() }
-        .help(name)
+        .onTapGesture { openApp(path) }
+        .help(appName(path))
         .contextMenu {
-            Button(isRunning ? "Show" : "Open") { open() }
+            Button(isRunning ? "Show" : "Open") { openApp(path) }
             if isRunning {
                 Button("Hide") { RunningApps.instance(at: path)?.hide() }
                 Button("Quit") { RunningApps.instance(at: path)?.terminate() }
             }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            Button(store.isFavourite(path) ? "Remove from Favourites" : "Add to Favourites") { store.setFavourite(path, !store.isFavourite(path)) }
             Divider()
-            if let pinned {
-                Button("Move Earlier") { store.move(pinned, by: -1) }.disabled(store.pinnedApps.first == pinned)
-                Button("Move Later") { store.move(pinned, by: 1) }.disabled(store.pinnedApps.last == pinned)
-                Button("Remove from Ledge") { store.unpin(pinned) }
-            } else {
-                Button("Keep in Ledge") { store.pin(path: path) }
+            if let dockID {
+                if let item {
+                    Button("Move Earlier") { store.moveItem(item.id, in: dockID, by: -1) }
+                    Button("Move Later") { store.moveItem(item.id, in: dockID, by: 1) }
+                    Button("Remove from This Dock") { store.removeItem(item.id, from: dockID) }
+                } else {
+                    Button("Keep on This Dock") { store.addItem(.app(path), to: dockID) }
+                }
             }
             Divider()
             StripMenu()
         }
     }
-
-    private func open() { openApp(path) }
 }
 
-// ── Folders ────────────────────────────────────────────────────────────────
+// ── A folder on a dock ─────────────────────────────────────────────────────
 struct FolderTile: View {
-    let item: Pinned
+    let item: DockItem
+    @Environment(\.dockEdge) var dockEdge
+    @Environment(\.dockID) var dockID
     @EnvironmentObject var store: Store
     @ViewState private var open = false
 
     var body: some View {
-        TileBox {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().aspectRatio(contentMode: .fit).padding(5)
+        TileBox(active: open) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.value)).resizable().aspectRatio(contentMode: .fit).padding(5)
         }
         .popTap($open)
-        .help(item.name)
+        .help(FileManager.default.displayName(atPath: item.value))
         .contextMenu {
-            Button("Open in Finder") { NSWorkspace.shared.open(item.url) }
-            Divider()
-            Button("Move Earlier") { store.move(item, by: -1) }.disabled(store.pinnedFolders.first == item)
-            Button("Move Later") { store.move(item, by: 1) }.disabled(store.pinnedFolders.last == item)
-            Button("Remove from Ledge") { store.unpin(item) }
+            Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.value)) }
+            if let dockID {
+                Divider()
+                Button("Move Earlier") { store.moveItem(item.id, in: dockID, by: -1) }
+                Button("Move Later") { store.moveItem(item.id, in: dockID, by: 1) }
+                Button("Remove from This Dock") { store.removeItem(item.id, from: dockID) }
+            }
             Divider()
             StripMenu()
         }
-        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) { FolderList(folder: item.url) }
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { FolderList(folder: URL(fileURLWithPath: item.value)) }
+    }
+}
+
+// ── A web link on a dock ───────────────────────────────────────────────────
+struct LinkTile: View {
+    let item: DockItem
+    @Environment(\.dockID) var dockID
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        TileBox {
+            VStack(spacing: 2) {
+                Image(systemName: "link").font(.system(size: 16, weight: .medium))
+                Text(item.title.isEmpty ? LinkTile.host(item.value) : item.title).font(.system(size: 8.5, weight: .medium)).lineLimit(1).padding(.horizontal, 3)
+            }
+        }
+        .onTapGesture { if let url = URL(string: item.value) { NSWorkspace.shared.open(url) } }
+        .help(item.value)
+        .contextMenu {
+            if let dockID { Button("Remove from This Dock") { store.removeItem(item.id, from: dockID) } }
+            Divider()
+            StripMenu()
+        }
+    }
+
+    static func host(_ address: String) -> String {
+        (URL(string: address)?.host ?? address).replacingOccurrences(of: "www.", with: "")
+    }
+
+    /// What was typed as a link, made into an address ("github.com" becomes "https://github.com"), or nil.
+    static func address(_ typed: String) -> String? {
+        let t = typed.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, !t.contains(" ") else { return nil }
+        let full = t.contains("://") ? t : "https://" + t
+        guard let u = URL(string: full), let host = u.host, host.contains(".") else { return nil }
+        return full
     }
 }
 

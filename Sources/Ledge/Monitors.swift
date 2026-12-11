@@ -130,54 +130,6 @@ final class ClipboardHistory: ObservableObject {
     func clear() { items = [] }
 }
 
-// ── Focus timer ────────────────────────────────────────────────────────────
-final class Pomodoro: ObservableObject {
-    static let shared = Pomodoro()
-    enum Phase { case focus, rest }
-    @Published private(set) var phase: Phase = .focus
-    @Published private(set) var remaining: Int
-    @Published private(set) var running = false
-    private var timer: Timer?
-    private let store = Store.shared
-
-    private init() { remaining = Store.shared.config.focusMinutes * 60 }
-
-    var total: Int { (phase == .focus ? store.config.focusMinutes : store.config.breakMinutes) * 60 }
-    var progress: Double { total > 0 ? 1 - Double(remaining) / Double(total) : 0 }
-
-    func toggle() {
-        running.toggle()
-        timer?.invalidate()
-        guard running else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-    }
-
-    func reset() {
-        timer?.invalidate()
-        running = false
-        phase = .focus
-        remaining = total
-    }
-
-    /// End the current stretch now and start the other one.
-    func skip() {
-        phase = phase == .focus ? .rest : .focus
-        remaining = total
-    }
-
-    func setFocus(minutes: Int) {
-        store.config.focusMinutes = minutes
-        if phase == .focus && !running { remaining = total }
-    }
-
-    private func tick() {
-        remaining -= 1
-        guard remaining <= 0 else { return }
-        NSSound(named: "Glass")?.play()
-        skip()
-    }
-}
-
 // ── Weather (Open-Meteo: no account; only the city you typed and its coordinates are sent) ──
 final class Weather: ObservableObject {
     static let shared = Weather()
