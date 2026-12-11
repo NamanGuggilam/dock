@@ -54,11 +54,12 @@ if args.contains("--self-test") {
         let a = ZenAdvisor.parse("Sure!\n{\"sites\": [\"https://www.Wiley.com/act\", \"act.org\", \"not a site\"], \"apps\": [\"Preview\", \"\"]}\n")
         return a == ZenAdvisor.Advice(sites: ["wiley.com", "act.org"], apps: ["Preview"]) && ZenAdvisor.parse("no json here") == nil && ZenAdvisor.parse("{\"sites\": []}") == nil
     }())
-    check("popover guard: a tile does not reopen on the click that closed it", { () -> Bool in
-        PopGuard.closedAt = Date()
-        let blocked = !PopGuard.canOpen
+    check("popover guard: the click that closed a tile does not reopen it, but any other tile opens at once", { () -> Bool in
+        let a = UUID(), b = UUID()
+        PopGuard.closed(a)
+        let sameBlocked = !PopGuard.canOpen(a), otherOpens = PopGuard.canOpen(b)
         PopGuard.closedAt = Date(timeIntervalSinceNow: -1)
-        return blocked && PopGuard.canOpen
+        return sameBlocked && otherOpens && PopGuard.canOpen(a)
     }())
     check("launcher search: name start, word start, initials, anywhere; nothing else", AppCatalog.rank("goo", name: "Google Chrome") == 0 && AppCatalog.rank("chr", name: "Google Chrome") == 1 && AppCatalog.rank("gc", name: "Google Chrome") == 2 && AppCatalog.rank("ogle", name: "Google Chrome") == 3 && AppCatalog.rank("xyz", name: "Google Chrome") == nil)
     check("launcher search: best match first", AppCatalog.search("no", in: [AppEntry(path: "/a", name: "Xcode Notes", kind: ""), AppEntry(path: "/b", name: "Notes", kind: ""), AppEntry(path: "/c", name: "Keynote", kind: "")]).map(\.name) == ["Notes", "Xcode Notes", "Keynote"])

@@ -145,25 +145,56 @@ func pickToAdd(apps: Bool, into store: Store) {
     if panel.runModal() == .OK { store.add(urls: panel.urls) }
 }
 
-/// Clicking a tile whose popover is open closes it. The click that closes a popover (it closes on any click outside
-/// it, the tile included) must not open it again straight away: that is what made a tile need two clicks.
+/// Clicking a tile whose popover is open closes it. A popover also closes by itself on any click outside it, the
+/// tile included, so the click that just closed a tile's popover must not open that same tile again. Any OTHER
+/// tile opens at once: the guard is per tile. (It used to be shared, so going from one open tile to another took
+/// two clicks.)
 enum PopGuard {
     static var closedAt = Date.distantPast
-    static var canOpen: Bool { Date().timeIntervalSince(closedAt) > 0.3 }
+    static var closedBy: UUID?
+    static func canOpen(_ id: UUID) -> Bool { closedBy != id || Date().timeIntervalSince(closedAt) > 0.25 }
+    static func closed(_ id: UUID) {
+        closedBy = id
+        closedAt = Date()
+    }
+}
+
+/// Only one tile's popover is open at a time, and the tiles say so themselves: opening one closes the others in
+/// the same step, instead of leaving it to the system to dismiss the old one while the new one is appearing (which
+/// could leave a tile thinking it was closed while its popover was still up, so the next click did nothing).
+enum PopCenter {
+    static var closers: [UUID: () -> Void] = [:]
+    static func closeOthers(than id: UUID) {
+        for (other, close) in closers where other != id { close() }
+    }
+}
+
+struct PopTap: ViewModifier {
+    @Binding var open: Bool
+    var before: () -> Void
+    @ViewState private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture {
+                if open {
+                    open = false
+                } else if PopGuard.canOpen(id) {
+                    PopCenter.closeOthers(than: id)
+                    before()
+                    open = true
+                }
+            }
+            .onChange(of: open) { _, now in if !now { PopGuard.closed(id) } }
+            .onAppear { PopCenter.closers[id] = { if open { open = false } } }
+            .onDisappear { PopCenter.closers[id] = nil }
+    }
 }
 
 extension View {
     /// Tap to open or close a tile's popover. `before` runs just before it opens.
     func popTap(_ open: Binding<Bool>, before: @escaping () -> Void = {}) -> some View {
-        onTapGesture {
-            if open.wrappedValue {
-                open.wrappedValue = false
-            } else if PopGuard.canOpen {
-                before()
-                open.wrappedValue = true
-            }
-        }
-        .onChange(of: open.wrappedValue) { _, now in if !now { PopGuard.closedAt = Date() } }
+        modifier(PopTap(open: open, before: before))
     }
 }
 
@@ -651,6 +682,7 @@ struct ZenTile: View {
     @ViewState private var open = false
     @ViewState private var task = ""
     @ViewState private var music = true
+    @ViewState private var guardID = UUID()
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -658,9 +690,18 @@ struct ZenTile: View {
             Image(systemName: zen.on ? "leaf.fill" : "leaf").font(.system(size: 19)).foregroundStyle(zen.on ? Color.green : Color.primary)
         }
         .onTapGesture {
-            if zen.on { zen.stop() } else if open { open = false } else if PopGuard.canOpen { open = true }
+            if zen.on {
+                zen.stop()
+            } else if open {
+                open = false
+            } else if PopGuard.canOpen(guardID) {
+                PopCenter.closeOthers(than: guardID)
+                open = true
+            }
         }
-        .onChange(of: open) { _, now in if !now { PopGuard.closedAt = Date() } }
+        .onChange(of: open) { _, now in if !now { PopGuard.closed(guardID) } }
+        .onAppear { PopCenter.closers[guardID] = { if open { open = false } } }
+        .onDisappear { PopCenter.closers[guardID] = nil }
         .help(zen.on ? (zen.task.isEmpty ? "Zen is on: click to come back" : "Zen: \(zen.task). Click to come back") : "Zen: quiet everything and keep only what you are working on")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 10) {

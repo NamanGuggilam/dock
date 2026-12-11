@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         strip = StripController(store: store)
         strip?.show()
         if store.config.commandSpace { SpotlightKey.take() }
+        if let log = ProcessInfo.processInfo.environment["LEDGE_CLICKTEST"] {
+            // Apps, Open, Apps, Apps (closes), calculator-ish tile, Open: every click must change what is open.
+            strip?.clickTest(indexes: [0, 1, 0, 0, 1, 1, 0, 2, 2, 1, 0, 0, 2, 1, 1], log: log)
+        }
         Launcher.shared.registerHotKeys(commandSpace: store.config.commandSpace)
         if ProcessInfo.processInfo.environment["LEDGE_LAUNCHER"] != nil { Launcher.shared.open() }
         if ProcessInfo.processInfo.environment["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show() }

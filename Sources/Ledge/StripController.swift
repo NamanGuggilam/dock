@@ -27,6 +27,9 @@ final class StripController {
         panel.hasShadow = false  // the glass draws its own edge and shadow
         panel.hidesOnDeactivate = false
         panel.isMovable = false
+        // Clicks act without the panel first having to become the key window.
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         let host = FirstClickHostingView(rootView: StripView().environmentObject(store))
         host.sizingOptions = []
@@ -40,6 +43,33 @@ final class StripController {
     func show() {
         layout()
         panel.orderFrontRegardless()
+    }
+
+    /// For checking clicks while building (LEDGE_CLICKTEST=<log file>): click the tiles at `indexes` one after the
+    /// other through the window's real event path, and write down how many popovers are open after each click.
+    func clickTest(indexes: [Int], log: String) {
+        let c = store.config
+        var lines: [String] = []
+        func popovers() -> Int { NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.className.contains("Popover") }.count }
+        func click(_ n: Int) {
+            guard n < indexes.count else {
+                try? lines.joined(separator: "\n").write(toFile: log, atomically: true, encoding: .utf8)
+                return
+            }
+            let along = StripController.pad + CGFloat(indexes[n]) * (CGFloat(c.tile) + CGFloat(c.gap)) + CGFloat(c.tile) / 2
+            let across = panel.frame.height / 2
+            let point = c.edge.vertical ? NSPoint(x: panel.frame.width / 2, y: panel.frame.height - along) : NSPoint(x: along, y: across)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                    panel.sendEvent(e)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                lines.append("click tile \(indexes[n]): \(popovers()) popover(s) open")
+                click(n + 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { click(0) }
     }
 
     /// The strip's length along its edge: what its tiles need, capped to what the screen has room for.
