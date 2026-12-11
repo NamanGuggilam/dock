@@ -71,6 +71,11 @@ struct SettingsView: View {
                 Text("The Mac's own Dock is kept hidden while Ledge runs, and comes back when you turn this off or quit Ledge.").font(.caption).foregroundStyle(.secondary)
                 Toggle("Open Ledge at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
             }
+            Section("Zen") {
+                Toggle("Zen is on", isOn: Binding(get: { Zen.shared.on }, set: { Zen.shared.set($0) }))
+                TextField("Apps closed in Zen", text: Binding(get: { store.config.zenApps.joined(separator: ", ") }, set: { store.config.zenApps = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }), axis: .vertical)
+                Text("Zen quiets Ledge, Lumen and NotchPad together. Apps whose name has one of these words are closed while it is on. Lumen has its own list of sites.").font(.caption).foregroundStyle(.secondary)
+            }
             Section("Badges") {
                 Toggle("Show notification badges on apps", isOn: Binding(get: { store.config.badges }, set: { on in
                     store.config.badges = on

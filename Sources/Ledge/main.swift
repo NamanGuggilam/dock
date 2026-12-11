@@ -38,6 +38,16 @@ if args.contains("--self-test") {
         return c.version == 1 && c.edge == .left && c.rest == .hide && c.tile == 58 && c.hidden == [.weather]
     }())
     check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
+    check("zen: whole words close an app, parts of words do not", Zen.blocks("Apple TV", list: ["TV"]) && Zen.blocks("Crunchyroll", list: ["crunchyroll"]) && Zen.blocks("Prime Video", list: ["Prime Video"]) && !Zen.blocks("Activity Monitor", list: ["TV", "Max"]) && !Zen.blocks("Maxon Cinema", list: ["Max"]) && !Zen.blocks("Notes", list: []))
+    check("zen: the state file round trips, and a missing one is off", { () -> Bool in
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-zen-\(UUID().uuidString)/state.json")
+        defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+        guard !Zen.read(f) else { return false }
+        Zen.write(f, on: true)
+        let on = Zen.read(f)
+        Zen.write(f, on: false)
+        return on && !Zen.read(f)
+    }())
     check("clipboard: newest first, no repeats", ClipboardHistory.adding("b", to: ["a", "b", "c"]) == ["b", "a", "c"])
     check("clipboard: keeps at most the limit", ClipboardHistory.adding("x", to: (0..<40).map(String.init)).count == ClipboardHistory.limit)
     check("weather: codes map to a symbol and a word", Weather.look(0).word == "Clear" && Weather.look(63).symbol == "cloud.rain" && Weather.look(nil).word == "Weather")

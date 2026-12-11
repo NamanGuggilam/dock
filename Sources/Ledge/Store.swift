@@ -69,12 +69,13 @@ enum Align: String, Codable, CaseIterable {
 
 /// The built-in tiles, in the order they are drawn.
 enum Widget: String, Codable, CaseIterable {
-    case apps, open, clock, weather, pomodoro, system, clipboard, awake, shelf, trash, settings
+    case apps, open, zen, clock, weather, pomodoro, system, clipboard, awake, shelf, trash, settings
     var label: String {
         switch self {
         case .apps: return "Apps (favourites and most used)"
         case .open: return "Open apps"
         case .settings: return "Settings button"
+        case .zen: return "Zen"
         case .clock: return "Clock"
         case .weather: return "Weather"
         case .pomodoro: return "Focus timer"
@@ -117,6 +118,8 @@ struct Config: Codable {
     var aboveWindows = true
     /// Show the counts apps put on their Dock icon (needs Accessibility permission).
     var badges = false
+    /// Zen: apps whose name contains one of these are closed while Zen is on.
+    var zenApps: [String] = Config.defaultZenApps
     var hidden: [Widget] = []
     /// Favourite apps, and folders.
     var pinned: [Pinned] = []
@@ -148,6 +151,7 @@ struct Config: Codable {
         radius = try c.decodeIfPresent(Double.self, forKey: .radius) ?? d.radius
         aboveWindows = try c.decodeIfPresent(Bool.self, forKey: .aboveWindows) ?? d.aboveWindows
         badges = try c.decodeIfPresent(Bool.self, forKey: .badges) ?? false
+        zenApps = try c.decodeIfPresent([String].self, forKey: .zenApps) ?? Config.defaultZenApps
         hidden = try c.decodeIfPresent([Widget].self, forKey: .hidden) ?? []
         pinned = try c.decodeIfPresent([Pinned].self, forKey: .pinned) ?? []
         shelf = try c.decodeIfPresent([String].self, forKey: .shelf) ?? []
@@ -159,6 +163,8 @@ struct Config: Codable {
     }
 
     var tintColor: Color? { Color(hex: tint) }
+
+    static let defaultZenApps = ["Crunchyroll", "Netflix", "Hulu", "Disney", "Prime Video", "Max", "Twitch", "YouTube", "TikTok", "TV", "Steam", "Discord"]
 }
 
 extension Color {
@@ -214,11 +220,16 @@ final class Store: ObservableObject {
     }
 
     /// The live tiles at the start of the strip (the Trash is drawn at the very end, like the Dock's).
-    var widgets: [Widget] { Widget.allCases.filter { $0 != .trash && $0 != .settings && !config.hidden.contains($0) } }
+    var widgets: [Widget] {
+        let all = Widget.allCases.filter { $0 != .trash && $0 != .settings && !config.hidden.contains($0) }
+        // Zen: only what helps you work stays on the strip.
+        return Zen.shared.on ? all.filter { Store.zenWidgets.contains($0) } : all
+    }
+    static let zenWidgets: Set<Widget> = [.apps, .zen, .clock, .pomodoro]
     /// LEDGE_SHOWN=1 (for looking at it while building): never hide in this run, whatever the setting says.
     static let forceShown = ProcessInfo.processInfo.environment["LEDGE_SHOWN"] != nil
     var rest: Rest { Store.forceShown ? .shown : config.rest }
-    var showsTrash: Bool { !config.hidden.contains(.trash) }
+    var showsTrash: Bool { !config.hidden.contains(.trash) && !Zen.shared.on }
     var showsSettings: Bool { !config.hidden.contains(.settings) }
     var pinnedApps: [Pinned] { config.pinned.filter(\.isApp) }
     var pinnedFolders: [Pinned] { config.pinned.filter { !$0.isApp } }

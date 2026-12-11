@@ -15,6 +15,8 @@ final class StripController {
     private var bag = Set<AnyCancellable>()
 
     static let pad: CGFloat = 8
+    /// How long the pointer must be away before the strip hides (short: it should feel like letting go).
+    static let hideDelay: TimeInterval = 0.12
     static let margin: CGFloat = 8
 
     init(store: Store) {
@@ -129,8 +131,8 @@ final class StripController {
             return
         }
         guard watcher == nil else { return }
-        watcher = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.tick() }
-        watcher?.tolerance = 0.03
+        watcher = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
+        watcher?.tolerance = 0.01
     }
 
     private func tick() {
@@ -147,7 +149,7 @@ final class StripController {
             }
         } else if revealed {
             if outsideSince == nil { outsideSince = Date() }
-            if Date().timeIntervalSince(outsideSince!) > 0.5 {
+            if Date().timeIntervalSince(outsideSince!) > StripController.hideDelay {
                 revealed = false
                 apply(animated: true)
             }
@@ -161,7 +163,7 @@ final class StripController {
         let reach: CGFloat = 3
         let span = strip.insetBy(dx: edge.vertical ? 0 : -60, dy: edge.vertical ? -60 : 0)
         if revealed {
-            var keep = strip.insetBy(dx: -10, dy: -10)
+            var keep = strip.insetBy(dx: -3, dy: -3)
             switch edge {
             case .left: keep = keep.union(NSRect(x: screen.minX, y: strip.minY, width: strip.maxX - screen.minX, height: strip.height))
             case .right: keep = keep.union(NSRect(x: strip.minX, y: strip.minY, width: screen.maxX - strip.minX, height: strip.height))

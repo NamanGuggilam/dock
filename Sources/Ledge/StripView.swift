@@ -12,6 +12,7 @@ struct StripView: View {
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
     @ObservedObject var metrics = StripMetrics.shared
+    @ObservedObject var zen = Zen.shared
 
     var body: some View {
         let c = store.config
@@ -59,6 +60,7 @@ struct StripView: View {
     @ViewBuilder private func widget(_ w: Widget) -> some View {
         switch w {
         case .apps: AppsTile()
+        case .zen: ZenTile()
         case .open: OpenTile()
         case .clock: ClockTile()
         case .weather: WeatherTile()
@@ -552,6 +554,18 @@ struct OpenTile: View {
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             AppGrid(title: "Open now", paths: running.paths, empty: "No apps are open.") { open = false }.padding(14).environmentObject(store)
         }
+    }
+}
+
+/// Zen: one click quiets the whole desktop (this strip, Lumen, NotchPad) and closes distracting apps.
+struct ZenTile: View {
+    @ObservedObject var zen = Zen.shared
+    var body: some View {
+        TileBox(active: zen.on) {
+            Image(systemName: zen.on ? "leaf.fill" : "leaf").font(.system(size: 19)).foregroundStyle(zen.on ? Color.green : Color.primary)
+        }
+        .onTapGesture { zen.toggle() }
+        .help(zen.on ? "Zen is on: click to come back" : "Zen: quiet everything and close distracting apps")
     }
 }
 
