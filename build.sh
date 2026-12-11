@@ -29,9 +29,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-# Ad-hoc signature: enough to run on this Mac. (Permissions macOS grants are tied to the signature, so a
-# rebuild may ask again; a stable local identity like NotchPad's can be added later.)
-codesign --force --deep --sign - "$APP"
+# Sign with the stable local identity NotchPad set up (notchpad/scripts/setup-signing.sh), so macOS keeps the
+# permissions you give Ledge (Accessibility, for minimised windows and badges) across rebuilds. An ad-hoc signature
+# changes with every build and macOS then forgets them; that is the fallback only.
+KC="$HOME/Library/Keychains/notchpad-signing.keychain-db"
+PASSFILE="$HOME/Library/Application Support/NotchPad/signing-keychain-password"
+if [[ -f "$KC" && -f "$PASSFILE" ]] && security unlock-keychain -p "$(cat "$PASSFILE")" "$KC" 2>/dev/null; then
+  codesign --force --deep --sign "NotchPad Local Signing" --keychain "$KC" "$APP"
+else
+  echo "warning: no local signing identity; using an ad-hoc signature (permissions will not survive a rebuild)" >&2
+  codesign --force --deep --sign - "$APP"
+fi
 mkdir -p ~/Applications
 # Stop the running one and wait for it to go (it gives the Mac's Dock back on its way out).
 pkill -x Ledge 2>/dev/null || true

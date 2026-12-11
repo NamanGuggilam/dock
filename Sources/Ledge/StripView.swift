@@ -743,8 +743,13 @@ struct MinimizedTile: View {
                 Text("\(windows.items.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
             }
         }
-        .popTap($open) { windows.refresh() }
-        .help("Minimised windows")
+        .overlay(alignment: .topTrailing) { if !windows.trusted { BadgeMark(text: "!").offset(x: 3, y: -3) } }
+        .popTap($open) {
+            // The first click without the permission asks macOS for it straight away.
+            if !windows.trusted { Badges.shared.askPermission() }
+            windows.refresh()
+        }
+        .help(windows.trusted ? "Minimised windows" : "Minimised windows: needs Accessibility permission (click)")
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Minimised").font(.headline)

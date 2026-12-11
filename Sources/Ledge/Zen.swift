@@ -219,9 +219,9 @@ final class MinimizedWindows: ObservableObject {
     }
 
     @Published private(set) var items: [Item] = []
+    /// Whether macOS lets Ledge read other apps' windows (checked again every few seconds, so granting it shows up without a restart).
+    @Published private(set) var trusted = AXIsProcessTrusted()
     private var timer: Timer?
-
-    var trusted: Bool { AXIsProcessTrusted() }
 
     private init() {
         refresh()
@@ -230,7 +230,12 @@ final class MinimizedWindows: ObservableObject {
     }
 
     func refresh() {
-        guard trusted else { return items = [] }
+        let now = AXIsProcessTrusted()
+        if now != trusted { trusted = now }
+        guard trusted else {
+            if !items.isEmpty { items = [] }
+            return
+        }
         var found: [Item] = []
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
             let ax = AXUIElementCreateApplication(app.processIdentifier)

@@ -54,6 +54,7 @@ if args.contains("--self-test") {
         let a = ZenAdvisor.parse("Sure!\n{\"sites\": [\"https://www.Wiley.com/act\", \"act.org\", \"not a site\"], \"apps\": [\"Preview\", \"\"]}\n")
         return a == ZenAdvisor.Advice(sites: ["wiley.com", "act.org"], apps: ["Preview"]) && ZenAdvisor.parse("no json here") == nil && ZenAdvisor.parse("{\"sites\": []}") == nil
     }())
+    check("auto-hide: popovers, menus, the launcher and titled windows hold the strip; typing helpers do not", StripController.holdsStripOpen(className: "_NSPopoverWindow", titled: false) && StripController.holdsStripOpen(className: "NSMenuWindowManagerWindow", titled: false) && StripController.holdsStripOpen(className: "Ledge.LauncherPanel", titled: false) && StripController.holdsStripOpen(className: "NSWindow", titled: true) && !StripController.holdsStripOpen(className: "TUINSWindow", titled: false) && !StripController.holdsStripOpen(className: "NSToolTipPanel", titled: false))
     check("popover guard: the click that closed a tile does not reopen it, but any other tile opens at once", { () -> Bool in
         let a = UUID(), b = UUID()
         PopGuard.closed(a)

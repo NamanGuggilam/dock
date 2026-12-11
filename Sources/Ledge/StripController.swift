@@ -53,6 +53,9 @@ final class StripController {
         func popovers() -> Int { NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.className.contains("Popover") }.count }
         func click(_ n: Int) {
             guard n < indexes.count else {
+                let visible = NSApp.windows.filter { $0 !== panel && $0.isVisible }.map(\.className)
+                lines.append("visible windows left: \(visible)")
+                lines.append("strip held open: \(NSApp.windows.contains { $0 !== panel && StripController.holdsStripOpen($0) })")
                 try? lines.joined(separator: "\n").write(toFile: log, atomically: true, encoding: .utf8)
                 return
             }
@@ -169,7 +172,7 @@ final class StripController {
         guard let screen = NSScreen.main else { return }
         let p = NSEvent.mouseLocation
         // A popover, a menu or the settings window of ours being open keeps the strip up.
-        let busy = NSApp.windows.contains { $0 !== panel && $0.isVisible }
+        let busy = NSApp.windows.contains { $0 !== panel && StripController.holdsStripOpen($0) }
         let want = !revealed && store.rest == .button ? busy || targetFrame().insetBy(dx: -4, dy: -4).contains(p) : StripController.shouldShow(pointer: p, strip: shownFrame, screen: screen.frame, edge: store.config.edge, revealed: revealed, busy: busy)
         if want {
             outsideSince = nil
@@ -184,6 +187,19 @@ final class StripController {
                 apply(animated: true)
             }
         }
+    }
+
+    /// Does this window of ours keep the strip up? Only the ones you are actually using: a tile's popover, a menu,
+    /// the settings window, the launcher, an open-file sheet. Not the invisible helper windows macOS leaves behind
+    /// after you type in a text field (counting those made the strip stop hiding).
+    static func holdsStripOpen(_ w: NSWindow) -> Bool {
+        guard w.isVisible, w.alphaValue > 0.01, w.frame.width > 1, w.frame.height > 1 else { return false }
+        return holdsStripOpen(className: w.className, titled: w.styleMask.contains(.titled))
+    }
+
+    static func holdsStripOpen(className: String, titled: Bool) -> Bool {
+        if titled { return true }  // the settings window, an open panel
+        return ["Popover", "Menu", "LauncherPanel"].contains { className.contains($0) }
     }
 
     /// Hidden: show when the pointer touches the screen edge along the strip's span. Shown: stay while the pointer
