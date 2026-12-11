@@ -33,7 +33,9 @@ PLIST
 # rebuild may ask again; a stable local identity like NotchPad's can be added later.)
 codesign --force --deep --sign - "$APP"
 mkdir -p ~/Applications
+# Stop the running one and wait for it to go (it gives the Mac's Dock back on its way out).
 pkill -x Ledge 2>/dev/null || true
+for i in {1..50}; do pgrep -x Ledge >/dev/null || break; sleep 0.1; done
 rm -rf ~/Applications/Ledge.app
 cp -R "$APP" ~/Applications/Ledge.app
 echo "Installed ~/Applications/Ledge.app"

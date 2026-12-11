@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import IOKit.ps
 import IOKit.pwr_mgt
+import ApplicationServices
 
 // ── Clock ──────────────────────────────────────────────────────────────────
 final class Clock: ObservableObject {
@@ -288,6 +289,8 @@ final class RunningApps: ObservableObject {
     /// Bundle paths of running apps that have a Dock presence, in launch order.
     @Published private(set) var paths: [String] = []
     @Published private(set) var frontmost: String?
+    /// Apps that have been asked to open and are not up yet (what the Dock shows by bouncing the icon).
+    @Published private(set) var launching: Set<String> = []
     private var bag = Set<AnyCancellable>()
 
     private init() {
@@ -296,9 +299,20 @@ final class RunningApps: ObservableObject {
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
             nc.publisher(for: name).sink { [weak self] _ in self?.refresh() }.store(in: &bag)
         }
+        nc.publisher(for: NSWorkspace.willLaunchApplicationNotification).sink { [weak self] note in
+            guard let self, let path = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleURL?.path else { return }
+            self.launching.insert(path)
+            // An app that never finishes launching must not pulse for ever.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.launching.remove(path) }
+        }.store(in: &bag)
+        nc.publisher(for: NSWorkspace.didLaunchApplicationNotification).sink { [weak self] note in
+            if let path = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleURL?.path { self?.launching.remove(path) }
+        }.store(in: &bag)
     }
 
     private func refresh() {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
+        if let front, front != frontmost { Usage.shared.used(front) }
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         paths = apps.compactMap { $0.bundleURL?.path }
         frontmost = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
@@ -312,5 +326,78 @@ final class RunningApps: ObservableObject {
     static func extras(running: [String], pinned: [String]) -> [String] {
         var seen = Set(pinned)
         return running.filter { seen.insert($0).inserted }
+    }
+}
+
+// ── Which apps you use most (counted each time an app comes to the front; kept on this Mac only) ──
+final class Usage: ObservableObject {
+    static let shared = Usage()
+    private static let key = "usage"
+    @Published private(set) var counts: [String: Int]
+    private var pending: DispatchWorkItem?
+
+    private init() { counts = (UserDefaults.standard.dictionary(forKey: Usage.key) as? [String: Int]) ?? [:] }
+
+    func used(_ path: String) {
+        guard path.hasSuffix(".app"), path != Bundle.main.bundlePath else { return }
+        counts[path, default: 0] += 1
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in UserDefaults.standard.set(self?.counts, forKey: Usage.key) }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+
+    /// The most used apps that still exist and are not in `excluding`, most used first.
+    static func mostUsed(_ counts: [String: Int], excluding: [String], limit: Int, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [String] {
+        let skip = Set(excluding)
+        return counts.filter { !skip.contains($0.key) && exists($0.key) }.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(limit).map(\.key)
+    }
+}
+
+// ── Badges (the red counts on Dock icons) ──────────────────────────────────
+/// macOS shows an app's badge only on its own Dock. With Accessibility permission Ledge can read those labels from
+/// the (hidden) Dock and show them on its own icons. Off until you turn it on in Settings.
+final class Badges: ObservableObject {
+    static let shared = Badges()
+    /// App bundle path to badge text ("3", "•").
+    @Published private(set) var labels: [String: String] = [:]
+    private var timer: Timer?
+
+    var trusted: Bool { AXIsProcessTrusted() }
+
+    /// Ask macOS for the permission (it shows its own prompt and opens System Settings).
+    func askPermission() {
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+
+    func set(on: Bool) {
+        timer?.invalidate()
+        timer = nil
+        guard on else { return labels = [:] }
+        read()
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.read() }
+        timer?.tolerance = 1
+    }
+
+    private func read() {
+        guard trusted, let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return labels = [:] }
+        let app = AXUIElementCreateApplication(dock.processIdentifier)
+        var found: [String: String] = [:]
+        for list in Badges.children(of: app) {
+            for item in Badges.children(of: list) {
+                var label: CFTypeRef?
+                var url: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(item, "AXStatusLabel" as CFString, &label) == .success, let text = label as? String, !text.isEmpty,
+                      AXUIElementCopyAttributeValue(item, kAXURLAttribute as CFString, &url) == .success, let u = url as? URL else { continue }
+                found[u.path.hasSuffix("/") ? String(u.path.dropLast()) : u.path] = text
+            }
+        }
+        if found != labels { labels = found }
+    }
+
+    private static func children(of element: AXUIElement) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else { return [] }
+        return value as? [AXUIElement] ?? []
     }
 }

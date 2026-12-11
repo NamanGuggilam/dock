@@ -7,8 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let store = Store.shared
         if store.config.replaceDock { DockControl.hide() }
+        Badges.shared.set(on: store.config.badges)
         strip = StripController(store: store)
         strip?.show()
+        if ProcessInfo.processInfo.environment["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show() }
         // Being stopped from outside (a rebuild, a log out) must still give the Mac's Dock back.
         for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)

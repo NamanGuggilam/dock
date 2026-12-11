@@ -19,6 +19,25 @@ if args.contains("--self-test") {
         let pins = Store.startingPins(keeping: [Pinned(path: "/System/Library/CoreServices/Finder.app"), Pinned(path: "/tmp")]).map(\.path)
         return pins.first == "/System/Library/CoreServices/Finder.app" && pins.last == "/tmp" && Set(pins).count == pins.count
     }())
+    check("most used: by count, favourites and missing apps left out", Usage.mostUsed(["/a.app": 5, "/b.app": 9, "/c.app": 2, "/gone.app": 50], excluding: ["/a.app"], limit: 5, exists: { $0 != "/gone.app" }) == ["/b.app", "/c.app"])
+    check("placement: centre, start and end along the bottom", { () -> Bool in
+        let area = NSRect(x: 0, y: 0, width: 1000, height: 600)
+        let f = { (a: Align) in StripController.place(edge: .bottom, align: a, long: 400, thick: 74, in: area) }
+        return f(.center).minX == 300 && f(.start).minX == 8 && f(.end).maxX == 992 && f(.center).minY == 8
+    }())
+    check("placement: start is the top on a side edge", StripController.place(edge: .left, align: .start, long: 200, thick: 74, in: NSRect(x: 0, y: 0, width: 1000, height: 600)).maxY == 592)
+    check("auto-hide: hidden shows at the edge under the strip only", { () -> Bool in
+        let screen = NSRect(x: 0, y: 0, width: 1000, height: 600), strip = NSRect(x: 300, y: 8, width: 400, height: 74)
+        let at = { (x: CGFloat, y: CGFloat, shown: Bool) in StripController.shouldShow(pointer: NSPoint(x: x, y: y), strip: strip, screen: screen, edge: .bottom, revealed: shown, busy: false) }
+        return at(500, 1, false) && !at(500, 40, false) && !at(50, 1, false) && at(500, 40, true) && at(500, 2, true) && !at(500, 200, true)
+    }())
+    check("auto-hide: something of ours open keeps it up", StripController.shouldShow(pointer: NSPoint(x: 0, y: 500), strip: NSRect(x: 300, y: 8, width: 400, height: 74), screen: NSRect(x: 0, y: 0, width: 1000, height: 600), edge: .bottom, revealed: true, busy: true))
+    check("settings: an older save takes defaults for new keys", { () -> Bool in
+        let old = Data(#"{"edge":"left","pinned":[],"hidden":["weather"]}"#.utf8)
+        guard let c = try? JSONDecoder().decode(Config.self, from: old) else { return false }
+        return c.version == 1 && c.edge == .left && c.rest == .hide && c.tile == 58 && c.hidden == [.weather]
+    }())
+    check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
     check("clipboard: newest first, no repeats", ClipboardHistory.adding("b", to: ["a", "b", "c"]) == ["b", "a", "c"])
     check("clipboard: keeps at most the limit", ClipboardHistory.adding("x", to: (0..<40).map(String.init)).count == ClipboardHistory.limit)
     check("weather: codes map to a symbol and a word", Weather.look(0).word == "Clear" && Weather.look(63).symbol == "cloud.rain" && Weather.look(nil).word == "Weather")

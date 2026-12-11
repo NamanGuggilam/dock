@@ -5,41 +5,50 @@ import UniformTypeIdentifiers
 // Without full Xcode, @State is a macro the toolchain cannot expand: this alias is the property wrapper itself.
 typealias ViewState = State
 
-/// The strip, in the Dock's order: live tiles, your apps (then other running apps), your folders, the Trash.
-/// Files dropped anywhere on it are pinned (apps, folders) or put on the shelf (everything else). Right-click
-/// anywhere for the settings.
+/// The strip. At the start, two buttons hold your apps so the strip stays short: Apps (favourites and most used)
+/// and Open (what is running). Then the live tiles, then (only if you ask for them in Settings) app icons, then your
+/// folders, the Trash and the Settings button. Files dropped on it are pinned (apps, folders) or put on the shelf.
 struct StripView: View {
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
+    @ObservedObject var metrics = StripMetrics.shared
 
     var body: some View {
-        let tile = store.config.size.points
-        let vertical = store.config.edge.vertical
-        let layout = vertical ? AnyLayout(VStackLayout(spacing: StripController.gap)) : AnyLayout(HStackLayout(spacing: StripController.gap))
-        let extras = RunningApps.extras(running: running.paths, pinned: store.pinnedApps.map(\.path))
-        ScrollView(vertical ? .vertical : .horizontal, showsIndicators: false) {
-            layout {
-                ForEach(store.widgets, id: \.self) { w in
-                    widget(w).frame(width: tile, height: tile)
+        let c = store.config
+        let tile = CGFloat(c.tile)
+        let vertical = c.edge.vertical
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: c.gap)) : AnyLayout(HStackLayout(spacing: c.gap))
+        let favourites = c.appsOnStrip == .none ? [] : store.pinnedApps
+        let extras = c.appsOnStrip == .all ? RunningApps.extras(running: running.paths, pinned: store.pinnedApps.map(\.path)) : []
+        Group {
+            if metrics.collapsed {
+                // Shrunk to one button: the pointer on it brings the whole strip back.
+                Image(systemName: "square.grid.2x2").font(.system(size: tile * 0.32, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(vertical ? .vertical : .horizontal, showsIndicators: false) {
+                    layout {
+                        ForEach(store.widgets, id: \.self) { w in
+                            widget(w).frame(width: tile, height: tile)
+                        }
+                        if !favourites.isEmpty || !extras.isEmpty {
+                            Separator(vertical: vertical, tile: tile)
+                            ForEach(favourites) { p in AppTile(path: p.path, pinned: p).frame(width: tile, height: tile) }
+                            ForEach(extras, id: \.self) { path in AppTile(path: path, pinned: nil).frame(width: tile, height: tile) }
+                        }
+                        if !store.pinnedFolders.isEmpty || store.showsTrash || store.showsSettings { Separator(vertical: vertical, tile: tile) }
+                        ForEach(store.pinnedFolders) { p in
+                            FolderTile(item: p).frame(width: tile, height: tile)
+                        }
+                        if store.showsTrash { TrashTile().frame(width: tile, height: tile) }
+                        if store.showsSettings { SettingsTile().frame(width: tile, height: tile) }
+                    }
+                    .padding(StripController.pad)
+                    .background(GeometryReader { g in Color.clear.onAppear { StripMetrics.shared.content = g.size }.onChange(of: g.size) { _, size in StripMetrics.shared.content = size } })
                 }
-                if !store.widgets.isEmpty { Separator(vertical: vertical, tile: tile) }
-                ForEach(store.pinnedApps) { p in
-                    AppTile(path: p.path, pinned: p).frame(width: tile, height: tile)
-                }
-                ForEach(extras, id: \.self) { path in
-                    AppTile(path: path, pinned: nil).frame(width: tile, height: tile)
-                }
-                if !store.pinnedFolders.isEmpty || store.showsTrash { Separator(vertical: vertical, tile: tile) }
-                ForEach(store.pinnedFolders) { p in
-                    FolderTile(item: p).frame(width: tile, height: tile)
-                }
-                if store.showsTrash { TrashTile().frame(width: tile, height: tile) }
             }
-            .padding(StripController.pad)
-            .background(GeometryReader { g in Color.clear.onAppear { StripMetrics.shared.content = g.size }.onChange(of: g.size) { _, size in StripMetrics.shared.content = size } })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(GlassBackground())
+        .modifier(GlassBackground(config: c))
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             loadURLs(providers) { store.add(urls: $0) }
             return true
@@ -49,6 +58,8 @@ struct StripView: View {
 
     @ViewBuilder private func widget(_ w: Widget) -> some View {
         switch w {
+        case .apps: AppsTile()
+        case .open: OpenTile()
         case .clock: ClockTile()
         case .weather: WeatherTile()
         case .pomodoro: PomodoroTile()
@@ -57,18 +68,31 @@ struct StripView: View {
         case .awake: AwakeTile()
         case .shelf: ShelfTile()
         case .trash: TrashTile()
+        case .settings: SettingsTile()
         }
     }
 }
 
-/// The strip's material: Liquid Glass where the system has it (macOS 26 and later), a blurred material before.
+/// The strip's material. Liquid Glass (regular or clear, optionally tinted) where the system has it (macOS 26 and
+/// later); a frosted material or a solid colour otherwise or by choice.
 struct GlassBackground: ViewModifier {
+    let config: Config
+
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.ultraThinMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+        let shape = RoundedRectangle(cornerRadius: min(config.radius, (config.tile + StripController.pad * 2) / 2), style: .continuous)
+        let tint = config.tintColor?.opacity(config.tintStrength)
+        switch config.backdrop {
+        case .solid:
+            content.background((config.tintColor ?? Color(nsColor: .windowBackgroundColor)).opacity(max(0.15, config.tintStrength)), in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+        case .frosted:
+            content.background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+        case .glass, .clearGlass:
+            if #available(macOS 26.0, *) {
+                let glass: Glass = config.backdrop == .clearGlass ? .clear : .regular
+                content.glassEffect(tint.map { glass.tint($0) } ?? glass, in: shape)
+            } else {
+                content.background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
+            }
         }
     }
 }
@@ -95,48 +119,26 @@ func loadURLs(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) 
     group.notify(queue: .main) { done(urls) }
 }
 
-/// The settings, on a right-click anywhere on the strip.
+/// Right-click anywhere on the strip.
 struct StripMenu: View {
-    @EnvironmentObject var store: Store
-
     var body: some View {
-        Button("Add App…") { pick(apps: true) }
-        Button("Add Folder…") { pick(apps: false) }
-        Divider()
-        Menu("Tiles") {
-            ForEach(Widget.allCases, id: \.self) { w in
-                Toggle(w.label, isOn: Binding(get: { !store.config.hidden.contains(w) }, set: { _ in store.toggle(w) }))
-            }
-        }
-        Menu("Edge") {
-            ForEach(Edge.allCases, id: \.self) { e in
-                Toggle(e.label, isOn: Binding(get: { store.config.edge == e }, set: { _ in store.config.edge = e }))
-            }
-        }
-        Menu("Size") {
-            ForEach(TileSize.allCases, id: \.self) { s in
-                Toggle(s.label, isOn: Binding(get: { store.config.size == s }, set: { _ in store.config.size = s }))
-            }
-        }
-        Toggle("Replace the Mac's Dock", isOn: Binding(get: { store.config.replaceDock }, set: { store.setReplaceDock($0) }))
-        Toggle("Stay Above Windows", isOn: Binding(get: { store.config.aboveWindows }, set: { store.config.aboveWindows = $0 }))
-        Toggle("Open at Login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
-        Divider()
+        Button("Ledge Settings…") { SettingsWindow.shared.show() }
         Button("Quit Ledge") { NSApp.terminate(nil) }
     }
+}
 
-    private func pick(apps: Bool) {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = !apps
-        panel.canChooseFiles = apps
-        if apps {
-            panel.allowedContentTypes = [.application]
-            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK { store.add(urls: panel.urls) }
+/// Choose apps or folders to add.
+func pickToAdd(apps: Bool, into store: Store) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = true
+    panel.canChooseDirectories = !apps
+    panel.canChooseFiles = apps
+    if apps {
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
     }
+    NSApp.activate(ignoringOtherApps: true)
+    if panel.runModal() == .OK { store.add(urls: panel.urls) }
 }
 
 /// The look every tile shares: a soft rounded square that lifts a little under the pointer.
@@ -175,6 +177,7 @@ struct ClockTile: View {
 
 // ── Weather ────────────────────────────────────────────────────────────────
 struct WeatherTile: View {
+    @EnvironmentObject var store: Store
     @ObservedObject var weather = Weather.shared
     @ViewState private var open = false
     @ViewState private var city = ""
@@ -192,7 +195,7 @@ struct WeatherTile: View {
             open = true
         }
         .help(weather.temperature == nil ? "Weather: click to set your city" : "\(look.word) in \(weather.place)")
-        .popover(isPresented: $open, arrowEdge: .trailing) {
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 10) {
                 if let t = weather.temperature {
                     HStack(spacing: 10) {
@@ -245,6 +248,7 @@ struct PomodoroTile: View {
 
 // ── System ─────────────────────────────────────────────────────────────────
 struct SystemTile: View {
+    @EnvironmentObject var store: Store
     @ObservedObject var stats = SystemStats.shared
     @ViewState private var open = false
 
@@ -259,7 +263,7 @@ struct SystemTile: View {
         }
         .onTapGesture { open = true }
         .help("Processor \(pct(stats.cpu)), memory \(pct(stats.memory))" + (stats.battery.map { ", battery \(pct($0))" } ?? ""))
-        .popover(isPresented: $open, arrowEdge: .trailing) {
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow { Text("Processor").foregroundStyle(.secondary); Text(pct(stats.cpu)).monospacedDigit() }
                 GridRow { Text("Memory").foregroundStyle(.secondary); Text(pct(stats.memory)).monospacedDigit() }
@@ -295,6 +299,7 @@ struct SystemTile: View {
 
 // ── Clipboard ──────────────────────────────────────────────────────────────
 struct ClipboardTile: View {
+    @EnvironmentObject var store: Store
     @ObservedObject var clips = ClipboardHistory.shared
     @ViewState private var open = false
 
@@ -307,7 +312,7 @@ struct ClipboardTile: View {
         }
         .onTapGesture { open = true }
         .help("Clipboard: the last \(ClipboardHistory.limit) things you copied")
-        .popover(isPresented: $open, arrowEdge: .trailing) {
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Clipboard").font(.headline)
@@ -369,7 +374,7 @@ struct ShelfTile: View {
             loadURLs(providers) { store.addToShelf($0) }
             return true
         }
-        .popover(isPresented: $open, arrowEdge: .trailing) {
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Shelf").font(.headline)
@@ -420,6 +425,146 @@ struct FileRow: View {
     }
 }
 
+// ── The two app buttons ────────────────────────────────────────────────────
+/// Bring an app forward (un-hiding it), or launch it.
+func openApp(_ path: String) {
+    if let app = RunningApps.instance(at: path) {
+        if app.isHidden { app.unhide() }
+        app.activate(options: [.activateAllWindows])
+    }
+    // Opening a running app also brings back a window when it has none (what a Dock click does).
+    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+}
+
+func appName(_ path: String) -> String {
+    FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
+}
+
+/// An app's badge (the count it puts on its Dock icon).
+struct BadgeMark: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 9.5, weight: .bold, design: .rounded)).foregroundStyle(.white).lineLimit(1)
+            .padding(.horizontal, 4.5).frame(minWidth: 16, minHeight: 16).background(Color.red, in: Capsule())
+    }
+}
+
+/// An icon that pulses while its app is launching (what the Dock shows by bouncing it).
+struct Launching: ViewModifier {
+    let on: Bool
+    @ViewState private var up = false
+    func body(content: Content) -> some View {
+        content.offset(y: on && up ? -5 : 0)
+            .animation(on ? .easeInOut(duration: 0.32).repeatForever(autoreverses: true) : .easeOut(duration: 0.15), value: up)
+            .onChange(of: on, initial: true) { _, now in up = now }
+    }
+}
+
+/// A grid of apps in a popover: icon and name. Click opens; right-click for more.
+struct AppGrid: View {
+    let title: String
+    let paths: [String]
+    var empty = ""
+    var done: () -> Void
+    @EnvironmentObject var store: Store
+    @ObservedObject var running = RunningApps.shared
+    @ObservedObject var badges = Badges.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption).foregroundStyle(.secondary).textCase(.uppercase)
+            if paths.isEmpty { Text(empty).font(.caption).foregroundStyle(.tertiary) }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(76), spacing: 6), count: 5), spacing: 10) {
+                ForEach(paths, id: \.self) { path in
+                    let isRunning = running.paths.contains(path)
+                    let pinned = store.pinnedApps.first { $0.path == path }
+                    Button {
+                        openApp(path)
+                        done()
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 46, height: 46)
+                                .overlay(alignment: .topTrailing) { if let b = badges.labels[path] { BadgeMark(text: b).offset(x: 6, y: -4) } }
+                                .modifier(Launching(on: running.launching.contains(path)))
+                            Text(appName(path)).font(.system(size: 10.5)).lineLimit(1).truncationMode(.tail).frame(width: 74)
+                            Circle().fill(Color.primary.opacity(isRunning ? 0.7 : 0)).frame(width: 4, height: 4)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if isRunning {
+                            Button("Hide") { RunningApps.instance(at: path)?.hide() }
+                            Button("Quit") { RunningApps.instance(at: path)?.terminate() }
+                        }
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                        Divider()
+                        if let pinned { Button("Remove from Favourites") { store.unpin(pinned) } } else { Button("Add to Favourites") { store.pin(path: path) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Apps: your favourites, then the apps you use most.
+struct AppsTile: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var usage = Usage.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        TileBox(active: open) {
+            Image(systemName: "square.grid.2x2.fill").font(.system(size: 19))
+        }
+        .onTapGesture { open.toggle() }
+        .help("Apps: your favourites and the ones you use most")
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+            let favourites = store.pinnedApps.map(\.path)
+            VStack(alignment: .leading, spacing: 14) {
+                AppGrid(title: "Favourites", paths: favourites, empty: "Drop an app on Ledge, or add one in Settings.") { open = false }
+                AppGrid(title: "Most used", paths: Usage.mostUsed(usage.counts, excluding: favourites, limit: 10), empty: "Apps you use often will show up here.") { open = false }
+            }
+            .padding(14).environmentObject(store)
+        }
+    }
+}
+
+/// Open: every app that is running.
+struct OpenTile: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var running = RunningApps.shared
+    @ObservedObject var badges = Badges.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        let waiting = badges.labels.filter { running.paths.contains($0.key) }.count
+        TileBox(active: open) {
+            VStack(spacing: 2) {
+                Image(systemName: "macwindow.on.rectangle").font(.system(size: 17))
+                Text("\(running.paths.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+            }
+            .modifier(Launching(on: !running.launching.isEmpty))
+        }
+        .overlay(alignment: .topTrailing) { if waiting > 0 { BadgeMark(text: "\(waiting)").offset(x: 3, y: -3) } }
+        .onTapGesture { open.toggle() }
+        .help("Open apps")
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+            AppGrid(title: "Open now", paths: running.paths, empty: "No apps are open.") { open = false }.padding(14).environmentObject(store)
+        }
+    }
+}
+
+struct SettingsTile: View {
+    var body: some View {
+        TileBox {
+            Image(systemName: "gearshape").font(.system(size: 19))
+        }
+        .onTapGesture { SettingsWindow.shared.show() }
+        .help("Ledge settings")
+    }
+}
+
 // ── Apps: yours, and whatever else is running ──────────────────────────────
 struct AppTile: View {
     let path: String
@@ -427,6 +572,7 @@ struct AppTile: View {
     let pinned: Pinned?
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
+    @ObservedObject var badges = Badges.shared
 
     var body: some View {
         let isRunning = running.paths.contains(path)
@@ -434,6 +580,8 @@ struct AppTile: View {
         TileBox(active: running.frontmost == path) {
             ZStack(alignment: .bottom) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().aspectRatio(contentMode: .fit).padding(5)
+                    .overlay(alignment: .topTrailing) { if let b = badges.labels[path] { BadgeMark(text: b) } }
+                    .modifier(Launching(on: running.launching.contains(path)))
                 if isRunning { Circle().fill(Color.primary.opacity(0.75)).frame(width: 4, height: 4).padding(.bottom, 1.5) }
             }
         }
@@ -459,15 +607,7 @@ struct AppTile: View {
         }
     }
 
-    /// Bring the app forward (un-hiding it), or launch it.
-    private func open() {
-        if let app = RunningApps.instance(at: path) {
-            if app.isHidden { app.unhide() }
-            app.activate(options: [.activateAllWindows])
-        }
-        // Opening a running app also brings back a window it has none of (what a Dock click does).
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
-    }
+    private func open() { openApp(path) }
 }
 
 // ── Folders ────────────────────────────────────────────────────────────────
@@ -491,7 +631,7 @@ struct FolderTile: View {
             Divider()
             StripMenu()
         }
-        .popover(isPresented: $open, arrowEdge: .trailing) { FolderList(folder: item.url) }
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) { FolderList(folder: item.url) }
     }
 }
 

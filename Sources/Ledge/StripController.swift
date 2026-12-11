@@ -15,7 +15,6 @@ final class StripController {
     private var bag = Set<AnyCancellable>()
 
     static let pad: CGFloat = 8
-    static let gap: CGFloat = 6
     static let margin: CGFloat = 8
 
     init(store: Store) {
@@ -46,26 +45,137 @@ final class StripController {
         min(max(content, 0), available - margin * 2)
     }
 
+    /// Where the strip sits when shown.
+    private var shownFrame: NSRect = .zero
+    private var revealed = true
+    private var outsideSince: Date?
+    private var watcher: Timer?
+
     private func layout() {
         guard let screen = NSScreen.main else { return }
         let c = store.config
         // With the Mac's Dock out of the way the whole screen below the menu bar is ours to sit on.
         let area = screen.visibleFrame
-        let tile = c.size.points
-        let thick = tile + StripController.pad * 2
+        let thick = CGFloat(c.tile) + StripController.pad * 2
         let content = c.edge.vertical ? StripMetrics.shared.content.height : StripMetrics.shared.content.width
         let long = StripController.length(content: content > 0 ? content : thick, available: c.edge.vertical ? area.height : area.width)
-        let m = StripController.margin
-        var frame: NSRect
-        switch c.edge {
-        case .left: frame = NSRect(x: area.minX + m, y: area.midY - long / 2, width: thick, height: long)
-        case .right: frame = NSRect(x: area.maxX - m - thick, y: area.midY - long / 2, width: thick, height: long)
-        case .top: frame = NSRect(x: area.midX - long / 2, y: area.maxY - m - thick, width: long, height: thick)
-        case .bottom: frame = NSRect(x: area.midX - long / 2, y: area.minY + m, width: long, height: thick)
+        let frame = StripController.place(edge: c.edge, align: c.align, long: long, thick: thick, in: area)
+        shownFrame = frame.integral
+        panel.level = c.aboveWindows || store.rest != .shown ? .floating : NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
+        if store.rest == .shown { revealed = true }
+        StripMetrics.shared.collapsed = !revealed && store.rest == .button
+        apply(animated: panel.isVisible)
+        watch(store.rest != .shown)
+    }
+
+    /// A strip of `long` by `thick` on an edge of `area`, at the start, centre or end of that edge.
+    static func place(edge: Edge, align: Align, long: CGFloat, thick: CGFloat, in area: NSRect) -> NSRect {
+        let m = margin
+        let room = (edge.vertical ? area.height : area.width) - long
+        // Start is the left (or the top, on a side edge).
+        let along: CGFloat = align == .center ? room / 2 : (align == .start) != edge.vertical ? m : room - m
+        switch edge {
+        case .left: return NSRect(x: area.minX + m, y: area.minY + along, width: thick, height: long)
+        case .right: return NSRect(x: area.maxX - m - thick, y: area.minY + along, width: thick, height: long)
+        case .top: return NSRect(x: area.minX + along, y: area.maxY - m - thick, width: long, height: thick)
+        case .bottom: return NSRect(x: area.minX + along, y: area.minY + m, width: long, height: thick)
         }
-        frame = frame.integral
-        panel.level = c.aboveWindows ? .floating : NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
-        panel.setFrame(frame, display: true, animate: panel.isVisible)
+    }
+
+    /// The frame for the current state: in place; slid off its edge; or shrunk to a button where the strip starts.
+    private func targetFrame() -> NSRect {
+        guard !revealed, let screen = NSScreen.main else { return shownFrame }
+        var f = shownFrame
+        if store.rest == .button {
+            let side = min(f.width, f.height)
+            let c = store.config
+            let room = (c.edge.vertical ? f.height : f.width) - side
+            let along: CGFloat = c.align == .center ? room / 2 : (c.align == .start) != c.edge.vertical ? 0 : room
+            return c.edge.vertical ? NSRect(x: f.minX, y: f.minY + along, width: side, height: side) : NSRect(x: f.minX + along, y: f.minY, width: side, height: side)
+        }
+        switch store.config.edge {
+        case .left: f.origin.x = screen.frame.minX - f.width
+        case .right: f.origin.x = screen.frame.maxX
+        case .top: f.origin.y = screen.frame.maxY
+        case .bottom: f.origin.y = screen.frame.minY - f.height
+        }
+        return f
+    }
+
+    private func apply(animated: Bool) {
+        let frame = targetFrame()
+        let button = store.rest == .button
+        let alpha: CGFloat = revealed || button ? 1 : 0
+        panel.ignoresMouseEvents = !revealed && !button
+        StripMetrics.shared.collapsed = !revealed && button
+        guard animated else {
+            panel.setFrame(frame, display: true)
+            panel.alphaValue = alpha
+            return
+        }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(frame, display: true)
+            panel.animator().alphaValue = alpha
+        }
+    }
+
+    /// Auto-hide: look at where the pointer is a few times a second (no permission needed for that).
+    private func watch(_ on: Bool) {
+        if !on {
+            watcher?.invalidate()
+            watcher = nil
+            return
+        }
+        guard watcher == nil else { return }
+        watcher = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.tick() }
+        watcher?.tolerance = 0.03
+    }
+
+    private func tick() {
+        guard let screen = NSScreen.main else { return }
+        let p = NSEvent.mouseLocation
+        // A popover, a menu or the settings window of ours being open keeps the strip up.
+        let busy = NSApp.windows.contains { $0 !== panel && $0.isVisible }
+        let want = !revealed && store.rest == .button ? busy || targetFrame().insetBy(dx: -4, dy: -4).contains(p) : StripController.shouldShow(pointer: p, strip: shownFrame, screen: screen.frame, edge: store.config.edge, revealed: revealed, busy: busy)
+        if want {
+            outsideSince = nil
+            if !revealed {
+                revealed = true
+                apply(animated: true)
+            }
+        } else if revealed {
+            if outsideSince == nil { outsideSince = Date() }
+            if Date().timeIntervalSince(outsideSince!) > 0.5 {
+                revealed = false
+                apply(animated: true)
+            }
+        }
+    }
+
+    /// Hidden: show when the pointer touches the screen edge along the strip's span. Shown: stay while the pointer
+    /// is on the strip or between it and the edge, or while something of ours is open.
+    static func shouldShow(pointer p: NSPoint, strip: NSRect, screen: NSRect, edge: Edge, revealed: Bool, busy: Bool) -> Bool {
+        if busy { return true }
+        let reach: CGFloat = 3
+        let span = strip.insetBy(dx: edge.vertical ? 0 : -60, dy: edge.vertical ? -60 : 0)
+        if revealed {
+            var keep = strip.insetBy(dx: -10, dy: -10)
+            switch edge {
+            case .left: keep = keep.union(NSRect(x: screen.minX, y: strip.minY, width: strip.maxX - screen.minX, height: strip.height))
+            case .right: keep = keep.union(NSRect(x: strip.minX, y: strip.minY, width: screen.maxX - strip.minX, height: strip.height))
+            case .top: keep = keep.union(NSRect(x: strip.minX, y: strip.minY, width: strip.width, height: screen.maxY - strip.minY))
+            case .bottom: keep = keep.union(NSRect(x: strip.minX, y: screen.minY, width: strip.width, height: strip.maxY - screen.minY))
+            }
+            return keep.contains(p)
+        }
+        switch edge {
+        case .left: return p.x <= screen.minX + reach && p.y >= span.minY && p.y <= span.maxY
+        case .right: return p.x >= screen.maxX - reach && p.y >= span.minY && p.y <= span.maxY
+        case .top: return p.y >= screen.maxY - reach && p.x >= span.minX && p.x <= span.maxX
+        case .bottom: return p.y <= screen.minY + reach && p.x >= span.minX && p.x <= span.maxX
+        }
     }
 }
 
@@ -73,4 +183,6 @@ final class StripController {
 final class StripMetrics: ObservableObject {
     static let shared = StripMetrics()
     @Published var content: CGSize = .zero
+    /// Shrunk to a single button (Rest.button while the pointer is elsewhere).
+    @Published var collapsed = false
 }

@@ -1,6 +1,9 @@
 import AppKit
 import Combine
 import ServiceManagement
+import SwiftUI
+
+typealias SwiftUIEdge = SwiftUI.Edge
 
 /// Which screen edge the strip sits on.
 enum Edge: String, Codable, CaseIterable {
@@ -9,17 +12,69 @@ enum Edge: String, Codable, CaseIterable {
     var label: String { rawValue.capitalized }
 }
 
-enum TileSize: String, Codable, CaseIterable {
-    case small, medium, large
-    var points: CGFloat { self == .small ? 46 : self == .medium ? 58 : 70 }
+extension Edge {
+    /// The side a tile's popover opens towards: away from the screen edge the strip is on.
+    var popoverEdge: SwiftUIEdge {
+        switch self {
+        case .left: return .trailing
+        case .right: return .leading
+        case .top: return .bottom
+        case .bottom: return .top
+        }
+    }
+}
+
+/// Which apps are drawn on the strip itself (the Apps and Open buttons always hold them all).
+enum AppsOnStrip: String, Codable, CaseIterable {
+    case none, favourites, all
+    var label: String {
+        switch self {
+        case .none: return "None (use the Apps and Open buttons)"
+        case .favourites: return "Favourites"
+        case .all: return "Favourites and open apps"
+        }
+    }
+}
+
+/// What the strip is made of.
+enum Backdrop: String, Codable, CaseIterable {
+    case glass, clearGlass, frosted, solid
+    var label: String {
+        switch self {
+        case .glass: return "Liquid Glass"
+        case .clearGlass: return "Liquid Glass, clear"
+        case .frosted: return "Frosted"
+        case .solid: return "Solid colour"
+        }
+    }
+}
+
+/// What the strip does when the pointer is elsewhere.
+enum Rest: String, Codable, CaseIterable {
+    case shown, hide, button
+    var label: String {
+        switch self {
+        case .shown: return "Stay visible"
+        case .hide: return "Hide (show at the screen edge)"
+        case .button: return "Shrink to a button"
+        }
+    }
+}
+
+/// Where along its edge the strip sits.
+enum Align: String, Codable, CaseIterable {
+    case start, center, end
     var label: String { rawValue.capitalized }
 }
 
 /// The built-in tiles, in the order they are drawn.
 enum Widget: String, Codable, CaseIterable {
-    case clock, weather, pomodoro, system, clipboard, awake, shelf, trash
+    case apps, open, clock, weather, pomodoro, system, clipboard, awake, shelf, trash, settings
     var label: String {
         switch self {
+        case .apps: return "Apps (favourites and most used)"
+        case .open: return "Open apps"
+        case .settings: return "Settings button"
         case .clock: return "Clock"
         case .weather: return "Weather"
         case .pomodoro: return "Focus timer"
@@ -45,11 +100,25 @@ struct Config: Codable {
     /// 2: Ledge takes the Dock's place (bottom edge, the Dock's own apps, the Mac's Dock kept hidden).
     var version = 2
     var edge: Edge = .bottom
+    var align: Align = .center
     /// Keep the Mac's own Dock out of the way while Ledge runs.
     var replaceDock = true
-    var size: TileSize = .medium
+    var rest: Rest = .hide
+    var appsOnStrip: AppsOnStrip = .none
+    var backdrop: Backdrop = .glass
+    /// Colour washed over the glass (or the solid colour), as #RRGGBB; empty for none.
+    var tint: String = ""
+    /// How strong the tint or solid colour is, 0 to 1.
+    var tintStrength = 0.35
+    /// Tile edge in points, the gap between tiles, and the strip's corner radius.
+    var tile = 58.0
+    var gap = 6.0
+    var radius = 22.0
     var aboveWindows = true
+    /// Show the counts apps put on their Dock icon (needs Accessibility permission).
+    var badges = false
     var hidden: [Widget] = []
+    /// Favourite apps, and folders.
     var pinned: [Pinned] = []
     var shelf: [String] = []
     var focusMinutes = 25
@@ -58,6 +127,52 @@ struct Config: Codable {
     var city: String = ""
     var latitude: Double?
     var longitude: Double?
+
+    init() {}
+
+    /// Settings saved by an earlier build lack the newer keys: each missing one takes its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Config()
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        edge = try c.decodeIfPresent(Edge.self, forKey: .edge) ?? d.edge
+        align = try c.decodeIfPresent(Align.self, forKey: .align) ?? d.align
+        replaceDock = try c.decodeIfPresent(Bool.self, forKey: .replaceDock) ?? d.replaceDock
+        rest = try c.decodeIfPresent(Rest.self, forKey: .rest) ?? d.rest
+        appsOnStrip = try c.decodeIfPresent(AppsOnStrip.self, forKey: .appsOnStrip) ?? d.appsOnStrip
+        backdrop = (try? c.decodeIfPresent(Backdrop.self, forKey: .backdrop)) ?? d.backdrop
+        tint = try c.decodeIfPresent(String.self, forKey: .tint) ?? ""
+        tintStrength = try c.decodeIfPresent(Double.self, forKey: .tintStrength) ?? d.tintStrength
+        tile = try c.decodeIfPresent(Double.self, forKey: .tile) ?? d.tile
+        gap = try c.decodeIfPresent(Double.self, forKey: .gap) ?? d.gap
+        radius = try c.decodeIfPresent(Double.self, forKey: .radius) ?? d.radius
+        aboveWindows = try c.decodeIfPresent(Bool.self, forKey: .aboveWindows) ?? d.aboveWindows
+        badges = try c.decodeIfPresent(Bool.self, forKey: .badges) ?? false
+        hidden = try c.decodeIfPresent([Widget].self, forKey: .hidden) ?? []
+        pinned = try c.decodeIfPresent([Pinned].self, forKey: .pinned) ?? []
+        shelf = try c.decodeIfPresent([String].self, forKey: .shelf) ?? []
+        focusMinutes = try c.decodeIfPresent(Int.self, forKey: .focusMinutes) ?? d.focusMinutes
+        breakMinutes = try c.decodeIfPresent(Int.self, forKey: .breakMinutes) ?? d.breakMinutes
+        city = try c.decodeIfPresent(String.self, forKey: .city) ?? ""
+        latitude = try c.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try c.decodeIfPresent(Double.self, forKey: .longitude)
+    }
+
+    var tintColor: Color? { Color(hex: tint) }
+}
+
+extension Color {
+    /// #RRGGBB, or nil.
+    init?(hex: String) {
+        let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+
+    var hex: String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .gray
+        return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
 }
 
 /// Everything the strip shows and remembers. Saved to UserDefaults on every change.
@@ -69,7 +184,7 @@ final class Store: ObservableObject {
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Store.key), var c = try? JSONDecoder().decode(Config.self, from: data) {
-            if (try? JSONDecoder().decode(Versioned.self, from: data))?.version == nil {
+            if c.version < 2 {
                 // Saved by the first build (a strip at the side): become the Dock. The apps of the Mac's Dock come
                 // first, then whatever was pinned already.
                 c.version = 2
@@ -85,8 +200,6 @@ final class Store: ObservableObject {
         save()
     }
 
-    private struct Versioned: Decodable { let version: Int? }
-
     /// Finder, then the apps of the Mac's Dock, then `keeping` (without repeats).
     static func startingPins(keeping: [Pinned]) -> [Pinned] {
         var out: [Pinned] = []
@@ -101,8 +214,12 @@ final class Store: ObservableObject {
     }
 
     /// The live tiles at the start of the strip (the Trash is drawn at the very end, like the Dock's).
-    var widgets: [Widget] { Widget.allCases.filter { $0 != .trash && !config.hidden.contains($0) } }
+    var widgets: [Widget] { Widget.allCases.filter { $0 != .trash && $0 != .settings && !config.hidden.contains($0) } }
+    /// LEDGE_SHOWN=1 (for looking at it while building): never hide in this run, whatever the setting says.
+    static let forceShown = ProcessInfo.processInfo.environment["LEDGE_SHOWN"] != nil
+    var rest: Rest { Store.forceShown ? .shown : config.rest }
     var showsTrash: Bool { !config.hidden.contains(.trash) }
+    var showsSettings: Bool { !config.hidden.contains(.settings) }
     var pinnedApps: [Pinned] { config.pinned.filter(\.isApp) }
     var pinnedFolders: [Pinned] { config.pinned.filter { !$0.isApp } }
 

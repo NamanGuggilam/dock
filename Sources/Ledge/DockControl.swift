@@ -11,22 +11,40 @@ enum DockControl {
 
     static var hidden: Bool { UserDefaults.standard.dictionary(forKey: backupKey) != nil }
 
+    /// The Dock settings Ledge changes, and what it sets them to. `no-bouncing`: with its Dock hidden, an app asking
+    /// for attention would make the hidden Dock poke its icon up from the screen edge over and over, with nothing
+    /// there to click to stop it; Ledge shows launching and badges itself instead.
+    private static let wanted: [(key: String, args: [String])] = [
+        ("autohide", ["-bool", "true"]),
+        ("autohide-delay", ["-float", String(delay)]),
+        ("no-bouncing", ["-bool", "true"]),
+    ]
+
     static func hide() {
-        guard !hidden else { return }
         let d = UserDefaults(suiteName: dock)
-        var backup: [String: Any] = [:]
-        if let v = d?.object(forKey: "autohide") { backup["autohide"] = v }
-        if let v = d?.object(forKey: "autohide-delay") { backup["autohide-delay"] = v }
+        var backup = UserDefaults.standard.dictionary(forKey: backupKey) ?? [:]
+        var saved = Set(backup["saved"] as? [String] ?? (backup.isEmpty ? [] : ["autohide", "autohide-delay"]))
+        var changed = false
+        for (key, args) in wanted where !saved.contains(key) {
+            // Remember what it was (absent stays absent), once.
+            if let v = d?.object(forKey: key) { backup[key] = v }
+            saved.insert(key)
+            run("/usr/bin/defaults", ["write", dock, key] + args)
+            changed = true
+        }
+        guard changed else { return }
+        backup["saved"] = Array(saved)
         UserDefaults.standard.set(backup, forKey: backupKey)
-        run("/usr/bin/defaults", ["write", dock, "autohide", "-bool", "true"])
-        run("/usr/bin/defaults", ["write", dock, "autohide-delay", "-float", String(delay)])
         run("/usr/bin/killall", ["Dock"])
     }
 
     static func restore() {
         guard let backup = UserDefaults.standard.dictionary(forKey: backupKey) else { return }
-        if let v = backup["autohide"] as? Bool { run("/usr/bin/defaults", ["write", dock, "autohide", "-bool", v ? "true" : "false"]) } else { run("/usr/bin/defaults", ["delete", dock, "autohide"]) }
-        if let v = backup["autohide-delay"] as? Double { run("/usr/bin/defaults", ["write", dock, "autohide-delay", "-float", String(v)]) } else { run("/usr/bin/defaults", ["delete", dock, "autohide-delay"]) }
+        for key in backup["saved"] as? [String] ?? ["autohide", "autohide-delay"] {
+            if let v = backup[key] as? Bool, key != "autohide-delay" { run("/usr/bin/defaults", ["write", dock, key, "-bool", v ? "true" : "false"]) }
+            else if let v = backup[key] as? Double { run("/usr/bin/defaults", ["write", dock, key, "-float", String(v)]) }
+            else { run("/usr/bin/defaults", ["delete", dock, key]) }
+        }
         UserDefaults.standard.removeObject(forKey: backupKey)
         UserDefaults.standard.synchronize()
         run("/usr/bin/killall", ["Dock"])
