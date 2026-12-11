@@ -1,7 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// System widgets. Add each one to `defs`; its view goes in this file.
+/// System widgets. Add each one to `defs`; its view and any small model it needs go in this file.
 enum SystemWidgets {
     static let defs: [WidgetDef] = []
+
+    /// Checks of this group's pure logic, run by `Ledge --self-test`: (what is checked, whether it holds).
+    static func selfChecks() -> [(String, Bool)] { [] }
 }

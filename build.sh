@@ -26,6 +26,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Ledge shows your next events on the dock. Nothing leaves your Mac.</string>
+  <key>NSCalendarsUsageDescription</key><string>Ledge shows your next events on the dock. Nothing leaves your Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Ledge shows your reminders on the dock and lets you tick them off. Nothing leaves your Mac.</string>
+  <key>NSRemindersUsageDescription</key><string>Ledge shows your reminders on the dock and lets you tick them off. Nothing leaves your Mac.</string>
 </dict></plist>
 PLIST
 

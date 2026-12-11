@@ -112,6 +112,7 @@ if args.contains("--self-test") {
         }
         return FolderList.contents(of: dir).map { URL(fileURLWithPath: $0).lastPathComponent } == ["new.txt", "old.txt"]
     }())
+    for (name, ok) in TimeWidgets.selfChecks() + SystemWidgets.selfChecks() + UtilityWidgets.selfChecks() + ProductivityWidgets.selfChecks() { check(name, ok) }
     exit(failed == 0 ? 0 : 1)
 }
 
