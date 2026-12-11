@@ -69,13 +69,14 @@ enum Align: String, Codable, CaseIterable {
 
 /// The built-in tiles, in the order they are drawn.
 enum Widget: String, Codable, CaseIterable {
-    case apps, open, zen, clock, weather, pomodoro, system, clipboard, awake, shelf, trash, settings
+    case apps, open, zen, clock, weather, pomodoro, calculator, system, clipboard, awake, shelf, trash, settings
     var label: String {
         switch self {
         case .apps: return "Apps (favourites and most used)"
         case .open: return "Open apps"
         case .settings: return "Settings button"
         case .zen: return "Zen"
+        case .calculator: return "Calculator"
         case .clock: return "Clock"
         case .weather: return "Weather"
         case .pomodoro: return "Focus timer"
@@ -118,6 +119,8 @@ struct Config: Codable {
     var aboveWindows = true
     /// Show the counts apps put on their Dock icon (needs Accessibility permission).
     var badges = false
+    /// Command-Space opens the launcher (Spotlight's shortcut is switched off while Ledge runs).
+    var commandSpace = true
     /// Zen: apps whose name contains one of these are closed while Zen is on.
     var zenApps: [String] = Config.defaultZenApps
     var hidden: [Widget] = []
@@ -151,6 +154,7 @@ struct Config: Codable {
         radius = try c.decodeIfPresent(Double.self, forKey: .radius) ?? d.radius
         aboveWindows = try c.decodeIfPresent(Bool.self, forKey: .aboveWindows) ?? d.aboveWindows
         badges = try c.decodeIfPresent(Bool.self, forKey: .badges) ?? false
+        commandSpace = try c.decodeIfPresent(Bool.self, forKey: .commandSpace) ?? true
         zenApps = try c.decodeIfPresent([String].self, forKey: .zenApps) ?? Config.defaultZenApps
         hidden = try c.decodeIfPresent([Widget].self, forKey: .hidden) ?? []
         pinned = try c.decodeIfPresent([Pinned].self, forKey: .pinned) ?? []
@@ -267,6 +271,12 @@ final class Store: ObservableObject {
 
     func pin(path: String) {
         if !config.pinned.contains(where: { $0.path == path }) { config.pinned.append(Pinned(path: path)) }
+    }
+
+    func setCommandSpace(_ on: Bool) {
+        config.commandSpace = on
+        if on { SpotlightKey.take() } else { SpotlightKey.giveBack() }
+        Launcher.shared.registerHotKeys(commandSpace: on)
     }
 
     func setReplaceDock(_ on: Bool) {

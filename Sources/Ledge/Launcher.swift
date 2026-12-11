@@ -227,15 +227,23 @@ final class Launcher {
         }
     }
 
-    /// Option-Space from anywhere (a Carbon hot key: no permission needed).
-    func registerHotKey() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { Launcher.shared.toggle() }
-            return noErr
-        }, 1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x4C444745), id: 1)  // 'LDGE'
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
+    private var commandKey: EventHotKeyRef?
+    private var handlerInstalled = false
+
+    /// Option-Space from anywhere, and Command-Space when asked (Carbon hot keys: no permission needed).
+    func registerHotKeys(commandSpace: Bool) {
+        if !handlerInstalled {
+            handlerInstalled = true
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                DispatchQueue.main.async { Launcher.shared.toggle() }
+                return noErr
+            }, 1, &spec, nil, nil)
+            RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: OSType(0x4C444745), id: 1), GetApplicationEventTarget(), 0, &hotKey)  // 'LDGE'
+        }
+        if let commandKey { UnregisterEventHotKey(commandKey) }
+        commandKey = nil
+        if commandSpace { RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey), EventHotKeyID(signature: OSType(0x4C444745), id: 2), GetApplicationEventTarget(), 0, &commandKey) }
     }
 }
 

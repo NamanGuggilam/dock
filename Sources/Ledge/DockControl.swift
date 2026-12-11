@@ -70,3 +70,50 @@ enum DockControl {
         p.waitUntilExit()
     }
 }
+
+/// Command-Space belongs to Spotlight. To let it open Ledge's launcher, Spotlight's shortcut is switched off (the
+/// same switch as System Settings, Keyboard, Keyboard Shortcuts, Spotlight) and switched back on when you turn the
+/// option off or quit Ledge.
+enum SpotlightKey {
+    private static let domain = "com.apple.symbolichotkeys"
+    private static let backupKey = "spotlightKeyWasOn"
+    /// 64 is "Show Spotlight search"; its parameters are the key (space), its key code and the Command modifier.
+    private static func entry(enabled: Bool) -> String {
+        "<dict><key>enabled</key><\(enabled ? "true" : "false")/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>1048576</integer></array><key>type</key><string>standard</string></dict></dict>"
+    }
+
+    static var taken: Bool { UserDefaults.standard.object(forKey: backupKey) != nil }
+
+    static func take() {
+        guard !taken else { return }
+        let keys = UserDefaults(suiteName: domain)?.dictionary(forKey: "AppleSymbolicHotKeys")
+        let wasOn = ((keys?["64"] as? [String: Any])?["enabled"] as? Bool) ?? true
+        UserDefaults.standard.set(wasOn, forKey: backupKey)
+        guard wasOn else { return }
+        write(enabled: false)
+    }
+
+    static func giveBack() {
+        guard let wasOn = UserDefaults.standard.object(forKey: backupKey) as? Bool else { return }
+        UserDefaults.standard.removeObject(forKey: backupKey)
+        UserDefaults.standard.synchronize()
+        if wasOn { write(enabled: true) }
+    }
+
+    private static func write(enabled: Bool) {
+        run("/usr/bin/defaults", ["write", domain, "AppleSymbolicHotKeys", "-dict-add", "64", entry(enabled: enabled)])
+        // Makes the system re-read its keyboard shortcuts without logging out.
+        run("/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", ["-u"])
+    }
+
+    private static func run(_ tool: String, _ args: [String]) {
+        guard FileManager.default.isExecutableFile(atPath: tool) else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+    }
+}

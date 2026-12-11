@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Badges.shared.set(on: store.config.badges)
         strip = StripController(store: store)
         strip?.show()
-        Launcher.shared.registerHotKey()
+        if store.config.commandSpace { SpotlightKey.take() }
+        Launcher.shared.registerHotKeys(commandSpace: store.config.commandSpace)
         if ProcessInfo.processInfo.environment["LEDGE_LAUNCHER"] != nil { Launcher.shared.open() }
         if ProcessInfo.processInfo.environment["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show() }
         // Being stopped from outside (a rebuild, a log out) must still give the Mac's Dock back.
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         DockControl.restore()
+        SpotlightKey.giveBack()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

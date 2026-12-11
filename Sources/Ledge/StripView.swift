@@ -61,6 +61,7 @@ struct StripView: View {
         switch w {
         case .apps: AppsTile()
         case .zen: ZenTile()
+        case .calculator: CalculatorTile()
         case .open: OpenTile()
         case .clock: ClockTile()
         case .weather: WeatherTile()
@@ -559,6 +560,66 @@ struct OpenTile: View {
         .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
             AppGrid(title: "Open now", paths: running.paths, empty: "No apps are open.") { open = false }.padding(14).environmentObject(store)
         }
+    }
+}
+
+/// A small calculator: type or click, = works it out, the answer can be copied.
+struct CalculatorTile: View {
+    @EnvironmentObject var store: Store
+    @ViewState private var open = false
+    @ViewState private var text = ""
+    @ViewState private var answer = ""
+    @FocusState private var typing: Bool
+
+    private let keys = [["7", "8", "9", "/"], ["4", "5", "6", "*"], ["1", "2", "3", "-"], ["0", ".", "=", "+"]]
+
+    var body: some View {
+        TileBox(active: open) {
+            Image(systemName: "plus.forwardslash.minus").font(.system(size: 19))
+        }
+        .onTapGesture { open.toggle() }
+        .help("Calculator")
+        .popover(isPresented: $open, arrowEdge: store.config.edge.popoverEdge) {
+            VStack(spacing: 8) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    TextField("0", text: $text).textFieldStyle(.plain).font(.system(size: 20, design: .rounded)).multilineTextAlignment(.trailing).focused($typing)
+                        .onSubmit { work() }
+                        .onChange(of: text) { _, now in answer = Sum.answer(now) ?? "" }
+                    Text(answer.isEmpty ? " " : "= \(answer)").font(.system(size: 13, design: .rounded)).foregroundStyle(.secondary).monospacedDigit()
+                }
+                .padding(10).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                ForEach(keys, id: \.self) { row in
+                    HStack(spacing: 6) {
+                        ForEach(row, id: \.self) { k in
+                            Button { k == "=" ? work() : (text += k) } label: {
+                                Text(k == "*" ? "×" : k == "/" ? "÷" : k).font(.system(size: 16, weight: .medium, design: .rounded)).frame(width: 46, height: 36)
+                                    .background(("+-*/=".contains(k) ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                HStack(spacing: 6) {
+                    Button("Clear") { text = "" }
+                    Button("( )") { text += text.filter { $0 == "(" }.count > text.filter { $0 == ")" }.count ? ")" : "(" }
+                    Button { text = String(text.dropLast()) } label: { Image(systemName: "delete.left") }
+                    Spacer()
+                    Button("Copy") {
+                        let value = answer.isEmpty ? text : answer
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(value, forType: .string)
+                    }
+                    .disabled(text.isEmpty)
+                }
+            }
+            .padding(12).frame(width: 226)
+            .onAppear { typing = true }
+        }
+    }
+
+    /// = : the answer becomes the line, ready to carry on from.
+    private func work() {
+        if let a = Sum.answer(text) { text = a }
     }
 }
 
