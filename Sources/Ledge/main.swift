@@ -51,7 +51,7 @@ if args.contains("--self-test") {
         let old = Data(#"{"version":2,"edge":"left","rest":"shown","tile":70,"hidden":["weather","pomodoro"],"pinned":[{"path":"/System/Applications/Notes.app"},{"path":"/tmp"}],"appsOnStrip":"none","zenApps":["TV"]}"#.utf8)
         guard let c = ConfigCodec.decode(old, dockApps: { ["/System/Applications/Calculator.app"] }), let main = c.docks.first else { return false }
         let widgets = main.items.filter { $0.kind == .widget }.map(\.value)
-        return c.version == 8 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
+        return c.version == 9 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
             && !widgets.contains("weather") && widgets.contains("apps") && widgets.last == "settings"
             && main.items.contains { $0.kind == .folder && $0.value == "/tmp" } && !main.items.contains { $0.kind == .app }
             && c.favourites == ["/System/Library/CoreServices/Finder.app", "/System/Applications/Calculator.app", "/System/Applications/Notes.app"]
@@ -165,7 +165,7 @@ if args.contains("--self-test") {
     check("dock settings: found from the bar by name; version 6 takes Clipboard, Shelf and the gear off the main dock only", { () -> Bool in
         let old = Data(#"{"version":5,"docks":[{"name":"Dock","main":true,"items":[{"kind":"widget","value":"apps"},{"kind":"widget","value":"clipboard"},{"kind":"widget","value":"shelf"},{"kind":"widget","value":"trash"},{"kind":"widget","value":"settings"}]},{"name":"Side","main":false,"items":[{"kind":"widget","value":"clipboard"}]}]}"#.utf8)
         guard let c = ConfigCodec.decode(old, dockApps: { [] }), c.docks.count == 2 else { return false }
-        return c.version == 8 && c.docks[0].items.map(\.value) == ["apps", "trash"] && c.docks[1].items.map(\.value) == ["clipboard"]
+        return c.version == 9 && c.docks[0].items.map(\.value) == ["apps", "plan", "trash"] && c.docks[1].items.map(\.value) == ["clipboard"]
             && BarActions.search("dock settings", in: BarActions.builtIn).first?.id == "manager" && BarActions.search("dock", in: BarActions.builtIn).first?.id == "manager"
             && BarModel.compose(query: "dock settings", mode: .all, apps: [], mostUsed: [], actions: BarActions.builtIn, files: [], recent: [], clips: [], canAsk: true).first?.id == "action:manager"
     }())

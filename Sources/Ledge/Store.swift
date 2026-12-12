@@ -134,7 +134,7 @@ struct Dock: Codable, Identifiable, Equatable {
 struct Config: Codable {
     /// 3: several docks, each with its own items and look. 4: the two floating starter docks are gone (owner did not
     /// want them); more docks are added by hand in the Dock Manager.
-    var version = 8
+    var version = 9
     var docks: [Dock] = []
     /// Favourite apps (the Apps button and the launcher show them first).
     var favourites: [String] = []
@@ -256,6 +256,15 @@ enum ConfigCodec {
                 c.docks[i].style.tintStrength = DockStyle.darkGlass.tintStrength
             }
             c.version = 8
+        }
+        if (obj["version"] as? Int ?? 3) < 9 {
+            // The day plan gets its tile on the main dock, beside the clock and weather (or at the end of the widgets).
+            for i in c.docks.indices where c.docks[i].main && !c.docks[i].items.contains(where: { $0.kind == .widget && $0.value == "plan" }) {
+                let at = c.docks[i].items.firstIndex { $0.kind == .widget && ["today", "clock"].contains($0.value) }.map { $0 + 1 }
+                    ?? (c.docks[i].items.lastIndex { $0.kind == .widget && !["trash", "settings"].contains($0.value) }.map { $0 + 1 } ?? 0)
+                c.docks[i].items.insert(.widget("plan"), at: at)
+            }
+            c.version = 9
         }
         return c
     }

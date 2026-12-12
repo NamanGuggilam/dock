@@ -131,6 +131,7 @@ for scripts and for an assistant that works the Mac. It uses only the shared fil
     desk status                          Zen, the block under way, to-dos left
     desk zen start [task] [minutes]      desk zen stop
     desk plan                            desk todo done <n>          desk plan-panel
+    desk plan change <what to change>    (the dock re-plans; the calendar follows if the plan was on it)
     desk task add <words>                desk note add <words>       (NotchPad)
     desk open <address or words>         (a page or a search, in Lumen)
     desk launcher | settings | notch [page]

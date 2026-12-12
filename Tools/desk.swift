@@ -9,6 +9,7 @@ import Foundation
 //   desk zen start [task] [minutes] start Zen everywhere (optionally for a task, for so many minutes)
 //   desk zen stop
 //   desk plan                       today's plan: blocks and to-dos (numbered)
+//   desk plan change <words>        change today's plan ("push everything an hour"); the dock re-plans
 //   desk todo done <n>              tick (or untick) to-do n of the plan
 //   desk plan-panel                 open the dock's plan panel
 //   desk task add <words>           add a task in NotchPad
@@ -167,6 +168,14 @@ case "zen":
     default: fail("desk zen start [task] [minutes] | desk zen stop")
     }
 
+case "plan" where rest.first == "change":
+    let words = rest.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    guard !words.isEmpty else { fail("desk plan change <what to change>") }
+    guard todayPlan() != nil else { fail("No plan for today yet. `desk plan-panel` opens the planner.") }
+    guard NSWorkspace.shared.runningApplications.contains(where: { $0.localizedName == "Ledge" }) else { fail("The dock (Ledge) is not running.") }
+    post("com.naman.ledge.plan.change", object: words)
+    print("Asked the dock to change the plan: \(words). It takes up to a minute; `desk plan` shows the result.")
+
 case "plan":
     guard let p = todayPlan() else { print("No plan for today. `desk plan-panel` opens the planner."); exit(0) }
     print(planText(p, nowMinute: nowMinute))
@@ -212,6 +221,7 @@ default:
       desk status
       desk zen start [task] [minutes]     desk zen stop
       desk plan                           desk todo done <n>        desk plan-panel
+      desk plan change <what to change>
       desk task add <words>               desk note add <words>
       desk open <address or words>        (in Lumen)
       desk launcher | settings | notch [page]

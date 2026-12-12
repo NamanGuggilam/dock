@@ -674,8 +674,10 @@ enum PlanWidgets {
             ("style: plain glass docks turn dark glass on upgrade, coloured ones stay", {
                 let old = ##"{"version": 7, "docks": [{"name": "A", "main": true, "style": {"backdrop": "glass", "tint": "", "tintStrength": 0.35}}, {"name": "B", "style": {"backdrop": "glass", "tint": "#3D8BFF", "tintStrength": 0.4}}]}"##
                 guard let c = ConfigCodec.decode(Data(old.utf8), dockApps: { [] }), c.docks.count == 2 else { return false }
-                return c.version == 8 && c.docks[0].style.isDark && c.docks[0].style.backdrop == .glass && c.docks[1].style.tint == "#3D8BFF"
+                return c.version == 9 && c.docks[0].items.contains { $0.value == "plan" } && !c.docks[1].items.contains { $0.value == "plan" } && c.docks[0].style.isDark && c.docks[0].style.backdrop == .glass && c.docks[1].style.tint == "#3D8BFF"
             }()),
+            ("plan: a change sent from outside is trimmed; empty or huge ones are dropped", Remote.planWords("  push an hour \n") == "push an hour" && Remote.planWords("  ") == nil && Remote.planWords(nil) == nil && Remote.planWords(String(repeating: "x", count: 700)) == nil),
+            ("style: a dark dock's layer follows the strength and is never opaque", GlassBackground.darkFill(0.5) > 0.55 && GlassBackground.darkFill(1) == 0.8 && GlassBackground.darkFill(0.05) == 0.3),
             ("plan: the inbox list is read from a JSON array", DayPlan.parseWaiting(#"Sure: ["Reply to A", "", "Form due Friday"]"#) == ["Reply to A", "Form due Friday"] && DayPlan.parseWaiting("none").isEmpty),
         ]
     }

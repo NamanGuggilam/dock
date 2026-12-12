@@ -296,6 +296,12 @@ final class ZenDim {
 
 /// Other apps ask Ledge for things with distributed notifications (NotchPad's round buttons do).
 enum Remote {
+    /// The words of a plan change sent from outside: trimmed, and nothing empty or absurdly long.
+    static func planWords(_ text: String?) -> String? {
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t.count > 600 ? nil : t
+    }
+
     private static var bag = Set<AnyCancellable>()
 
     static func start() {
@@ -303,6 +309,13 @@ enum Remote {
         center.publisher(for: .init("com.naman.ledge.launcher")).receive(on: RunLoop.main).sink { _ in Launcher.shared.open() }.store(in: &bag)
         center.publisher(for: .init("com.naman.ledge.settings")).receive(on: RunLoop.main).sink { _ in SettingsWindow.shared.show() }.store(in: &bag)
         center.publisher(for: .init("com.naman.ledge.plan")).receive(on: RunLoop.main).sink { _ in PlanWindow.shared.show() }.store(in: &bag)
+        // `desk plan change <words>` (you, or an assistant working the Mac): the same as typing in the panel's
+        // "Change the plan" box. The panel opens so the change is seen happening.
+        center.publisher(for: .init("com.naman.ledge.plan.change")).receive(on: RunLoop.main).sink { note in
+            guard let words = Remote.planWords(note.object as? String) else { return }
+            PlanWindow.shared.show()
+            Planner.shared.make(words)
+        }.store(in: &bag)
     }
 }
 

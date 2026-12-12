@@ -148,6 +148,9 @@ struct ItemView: View {
 struct GlassBackground: ViewModifier {
     let style: DockStyle
 
+    /// How strong the dark layer over a dark glass dock is: follows the Strength slider, never fully opaque.
+    static func darkFill(_ strength: Double) -> Double { min(0.8, max(0.3, strength + 0.12)) }
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: min(style.radius, (style.tile + style.pad * 2) / 2), style: .continuous)
         let tint = style.tintColor?.opacity(style.tintStrength)
@@ -159,7 +162,9 @@ struct GlassBackground: ViewModifier {
         case .glass, .clearGlass:
             if #available(macOS 26.0, *) {
                 let glass: Glass = style.backdrop == .clearGlass ? .clear : .regular
-                content.glassEffect(tint.map { glass.tint($0) } ?? glass, in: shape)
+                // A dark dock gets a dark layer over the glass as well: a tint alone reads grey over a bright page.
+                content.background(style.isDark ? (style.tintColor ?? .black).opacity(GlassBackground.darkFill(style.tintStrength)) : .clear, in: shape)
+                    .glassEffect(tint.map { glass.tint($0) } ?? glass, in: shape)
             } else {
                 content.background(.ultraThinMaterial, in: shape).background(tint ?? .clear, in: shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
             }
