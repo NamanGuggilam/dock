@@ -511,6 +511,18 @@ final class BarModel: ObservableObject {
 
 final class BarPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    // The bar's keys are taken here, in the panel itself, so they work whichever app is in front. Command keys
+    // arrive as key equivalents; saying "handled" is what stops the Mac's "nothing took that key" sound.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, Bar.shared.key(event) == nil { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, !event.modifierFlags.contains(.command), Bar.shared.key(event) == nil { return }
+        super.sendEvent(event)
+    }
 }
 
 final class Bar: NSObject, NSWindowDelegate {
@@ -520,7 +532,6 @@ final class Bar: NSObject, NSWindowDelegate {
     private static let placeKey = "barTopLeft"
 
     private var panel: BarPanel?
-    private var monitor: Any?
     private var closing = false
     private let model = BarModel.shared
 
@@ -564,12 +575,9 @@ final class Bar: NSObject, NSWindowDelegate {
         // Not activating Ledge: the app you were in stays in front, so a pasted clipping lands in it.
         panel?.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel?.animator().alphaValue = 1 }
-        if monitor == nil { monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in self?.key(e) ?? e } }
     }
 
     func close() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
         guard let panel, panel.isVisible, !closing else { return }
         closing = true
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; panel.animator().alphaValue = 0 }, completionHandler: { [weak self] in
@@ -590,8 +598,9 @@ final class Bar: NSObject, NSWindowDelegate {
         [kVK_ANSI_1: 1, kVK_ANSI_2: 2, kVK_ANSI_3: 3, kVK_ANSI_4: 4][keyCode]
     }
 
-    private func key(_ e: NSEvent) -> NSEvent? {
-        guard isOpen, panel?.isKeyWindow == true else { return e }
+    /// nil when the bar used the key; the event itself when it is ordinary typing.
+    func key(_ e: NSEvent) -> NSEvent? {
+        guard isOpen else { return e }
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let code = Int(e.keyCode)
         if flags.contains(.command), let n = Bar.digit(code), let m = BarMode.forDigit(n) {
