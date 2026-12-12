@@ -139,6 +139,8 @@ final class LauncherModel: ObservableObject {
     @Published var asking = false
     @Published var reply: Assistant.Reply?
     @Published var replyFailed = false
+    /// Research mode: the folder Claude will work in (nil until chosen: the first research folder).
+    @Published var researchFolder: String?
     @Published private(set) var apps: [AppEntry] = []
     private var icons: [String: NSImage] = [:]
 
@@ -162,10 +164,33 @@ final class LauncherModel: ObservableObject {
         return q.split(separator: " ").count >= 3
     }
 
-    /// Ask Claude what was typed; it answers and Ledge does what it says to do.
+    /// "research <what>" (or "research: <what>"): the request, or nil when the bar holds something else.
+    static func researchRequest(_ query: String) -> String? {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.lowercased().hasPrefix("research") else { return nil }
+        let rest = q.dropFirst(8).trimmingCharacters(in: CharacterSet(charactersIn: ": ").union(.whitespaces))
+        return rest.count >= 8 ? rest : nil
+    }
+
+    /// Start a research job from the bar. Returns false when there is no folder to work in.
+    func startResearch(_ request: String) -> Bool {
+        let folders = Store.shared.config.researchFolders.filter { FileManager.default.fileExists(atPath: $0) }
+        guard let folder = researchFolder.flatMap({ folders.contains($0) ? $0 : nil }) ?? folders.first else { return false }
+        Research.shared.start(request, folder: folder)
+        return true
+    }
+
+    /// Ask Claude what was typed; it answers and Ledge does what it says to do. Commands the bar knows by itself
+    /// are done at once, without asking.
     func ask() {
         let question = query.trimmingCharacters(in: .whitespaces)
         guard !question.isEmpty, !asking else { return }
+        if let local = LocalCommands.parse(question, apps: apps.map(\.name)) {
+            reply = local
+            replyFailed = false
+            for a in local.actions { Assistant.perform(a, apps: apps) }
+            return
+        }
         asking = true
         reply = nil
         replyFailed = false
@@ -250,6 +275,16 @@ final class Launcher {
         case kVK_UpArrow: model.move(-LauncherModel.columns); return nil
         case kVK_DownArrow: model.move(LauncherModel.columns); return nil
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            // "research ...": hand it to Claude as a background job and get out of the way.
+            if Assistant.available, let request = LauncherModel.researchRequest(model.query) {
+                if model.startResearch(request) { close() } else { model.replyFailed = true }
+                return nil
+            }
+            // A command the bar knows by itself is done at once.
+            if LocalCommands.parse(model.query, apps: model.apps.map(\.name)) != nil {
+                model.ask()
+                return nil
+            }
             // Shift-Return always asks Claude; Return asks when what was typed reads as a question, not an app.
             if Assistant.available, e.modifierFlags.contains(.shift) || LauncherModel.isQuestion(model.query, matches: model.results.count) {
                 model.ask()
@@ -305,7 +340,7 @@ struct LauncherView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkle").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
-                    TextField(Assistant.available ? "Ask Claude, or search apps" : "Search apps, or type a sum", text: $model.query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
+                    TextField(Assistant.available ? "Ask Claude, search apps, or type \u{201C}research …\u{201D}" : "Search apps, or type a sum", text: $model.query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
                     if model.asking { ProgressView().controlSize(.small) }
                     else if Assistant.available && !model.query.isEmpty {
                         Button { model.ask() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 20)).foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34)) }
@@ -319,6 +354,28 @@ struct LauncherView: View {
                     Text("By kind").tag(true)
                 }
                 .pickerStyle(.segmented).frame(width: 150).disabled(!model.query.isEmpty)
+            }
+            if Assistant.available, let request = LauncherModel.researchRequest(model.query) {
+                let folders = store.config.researchFolders.filter { FileManager.default.fileExists(atPath: $0) }
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Research", systemImage: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
+                    Text(request).font(.system(size: 14)).lineLimit(3)
+                    if folders.isEmpty {
+                        Text("Add a research folder in the Dock Manager (General) first.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: 6) {
+                            Text("In").font(.caption).foregroundStyle(.secondary)
+                            ForEach(folders, id: \.self) { f in
+                                let on = (model.researchFolder ?? folders.first) == f
+                                Button(URL(fileURLWithPath: f).lastPathComponent) { model.researchFolder = f }.buttonStyle(.bordered).tint(on ? .accentColor : nil).controlSize(.small)
+                            }
+                        }
+                        Text("Return starts it in the background. Claude reads that folder and can search the web; it cannot change files. The answer is saved in Documents, Ledge Research, and listed on the Research tile.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(16).frame(width: 640, alignment: .leading)
+                .modifier(Glassy(radius: 20))
+                .onTapGesture {}
             }
             if model.asking || model.reply != nil || model.replyFailed {
                 VStack(alignment: .leading, spacing: 8) {

@@ -91,7 +91,8 @@ enum Assistant {
 
     static func ask(_ question: String, apps: [AppEntry], done: @escaping (Reply?) -> Void) {
         let names = apps.map(\.name)
-        ClaudeTool.run(prompt(question, apps: names), timeout: 60) { text in done(text.flatMap { parse($0, apps: names) }) }
+        // The quickest model: this is a command bar, it should answer in a moment.
+        ClaudeTool.run(prompt(question, apps: names), model: "haiku", timeout: 60) { text in done(text.flatMap { parse($0, apps: names) }) }
     }
 
     /// Carry out one action.
@@ -141,21 +142,29 @@ enum Assistant {
 
 /// Running the `claude` command-line tool (signed in with your own account) and small system scripts.
 enum ClaudeTool {
-    static func run(_ prompt: String, timeout: TimeInterval, done: @escaping (String?) -> Void) {
-        guard let tool = ZenAdvisor.tool else { return done(nil) }
+    /// Run Claude once and hand back what it printed. `model`: a model alias ("haiku" for quick answers; nil for
+    /// the tool's default). `folder`: where it runs (its notes and memory for that folder apply). `tools`: the tools
+    /// it may use without asking (none by default, so it can only answer). Returns the running process so it can
+    /// be stopped.
+    @discardableResult
+    static func run(_ prompt: String, model: String? = nil, folder: URL? = nil, tools: [String] = [], timeout: TimeInterval, done: @escaping (String?) -> Void) -> Process? {
+        guard let tool = ZenAdvisor.tool else {
+            done(nil)
+            return nil
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = arguments(prompt: prompt, model: model, tools: tools)
+        p.currentDirectoryURL = folder ?? FileManager.default.temporaryDirectory
+        // Use the account the tool is signed in with, not a key that happens to be in the environment.
+        var env = ProcessInfo.processInfo.environment
+        for key in env.keys where key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CLAUDE") { env[key] = nil }
+        p.environment = env
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
         DispatchQueue.global(qos: .userInitiated).async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: tool)
-            p.arguments = ["-p", prompt]
-            p.currentDirectoryURL = FileManager.default.temporaryDirectory
-            // Use the account the tool is signed in with, not a key that happens to be in the environment.
-            var env = ProcessInfo.processInfo.environment
-            for key in env.keys where key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CLAUDE") { env[key] = nil }
-            p.environment = env
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            p.standardInput = FileHandle.nullDevice
             guard (try? p.run()) != nil else { return DispatchQueue.main.async { done(nil) } }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
             let data = out.fileHandleForReading.readDataToEndOfFile()
@@ -163,6 +172,14 @@ enum ClaudeTool {
             let text = String(data: data, encoding: .utf8)
             DispatchQueue.main.async { done(text?.isEmpty == false ? text : nil) }
         }
+        return p
+    }
+
+    static func arguments(prompt: String, model: String?, tools: [String]) -> [String] {
+        var a = ["-p", prompt]
+        if let model { a += ["--model", model] }
+        if !tools.isEmpty { a += ["--allowedTools", tools.joined(separator: ",")] }
+        return a
     }
 
     static func osascript(_ source: String) {
@@ -173,6 +190,181 @@ enum ClaudeTool {
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
             try? p.run()
+        }
+    }
+}
+
+/// Commands the bar understands by itself, with no round trip to Claude, so the obvious ones are instant:
+/// "open notes", "volume 30", "mute", "dark mode on", "zen", "zen off", "settings wifi", "search kerr metric".
+/// Anything it does not recognise for certain goes to Claude.
+enum LocalCommands {
+    static func parse(_ query: String, apps: [String]) -> Assistant.Reply? {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let words = q.split(separator: " ").map(String.init)
+        guard let first = words.first else { return nil }
+        let rest = words.dropFirst().joined(separator: " ")
+        func reply(_ say: String, _ a: Assistant.Action) -> Assistant.Reply { Assistant.Reply(say: say, actions: [a]) }
+
+        switch first {
+        case "open", "launch", "start":
+            // Only when the rest is exactly one installed app (otherwise it may mean something else).
+            if let app = apps.first(where: { $0.lowercased() == rest }) { return reply("Opening \(app).", .openApp(app)) }
+            if rest.hasSuffix(" settings"), let pane = pane(String(rest.dropLast(9))) { return reply("Opening \(pane.capitalized) settings.", .openSettings(pane)) }
+        case "settings":
+            if let pane = pane(rest) { return reply("Opening \(pane.capitalized) settings.", .openSettings(pane)) }
+        case "volume":
+            if let n = Int(rest.replacingOccurrences(of: "%", with: "")), (0...100).contains(n) { return reply("Volume \(n)%.", .volume(n)) }
+        case "mute": if rest.isEmpty { return reply("Muted.", .volume(0)) }
+        case "dark", "light":
+            if rest == "mode" || rest == "mode on" { return reply(first == "dark" ? "Dark mode on." : "Light mode on.", .darkMode(first == "dark")) }
+            if rest == "mode off" { return reply(first == "dark" ? "Dark mode off." : "Dark mode on.", .darkMode(first != "dark")) }
+        case "zen":
+            if rest == "off" || rest == "stop" || rest == "end" { return reply("Zen ended.", .zenOff) }
+            if rest.isEmpty || rest == "on" { return reply("Zen started.", .zen(task: "")) }
+            return reply("Zen started: \(rest).", .zen(task: String(query.trimmingCharacters(in: .whitespaces).dropFirst(4))))
+        case "search", "google":
+            if !rest.isEmpty { return reply("Searching the web.", .webSearch(String(query.trimmingCharacters(in: .whitespaces).dropFirst(first.count + 1)))) }
+        default: break
+        }
+        return nil
+    }
+
+    private static func pane(_ name: String) -> String? {
+        let n = name.replacingOccurrences(of: "wi-fi", with: "wifi").trimmingCharacters(in: .whitespaces)
+        return Assistant.settingsPanes[n] != nil ? n : nil
+    }
+}
+
+/// Research mode: a longer piece of work for Claude, run in the background in one of your research folders (so that
+/// folder's notes and Claude's memory of it apply). It may read the folder and search the web; it cannot change
+/// files or run commands. The answer is saved as a Markdown file and listed on the Research tile.
+final class Research: ObservableObject {
+    static let shared = Research()
+
+    struct Job: Identifiable, Equatable {
+        let id: UUID
+        let question: String
+        let folder: String
+        let started: Date
+        var finished: Date?
+        /// Where the answer was saved; nil while running or if it failed.
+        var file: String?
+        var failed = false
+        var running: Bool { finished == nil }
+    }
+
+    @Published private(set) var jobs: [Job] = []
+    private var processes: [UUID: Process] = [:]
+    static let tools = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"]
+    static let outputFolder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Ledge Research")
+
+    var running: Int { jobs.filter(\.running).count }
+    /// Finished since you last looked at the list.
+    @Published var unseen = 0
+
+    static func prompt(_ question: String) -> String {
+        """
+        \(question)
+
+        Work in this folder: read whatever of it is relevant first. You may search the web for sources. Do not ask questions back; make reasonable assumptions and state them. Reply with the finished write-up in Markdown: a short answer first, then the reasoning with the key steps shown (LaTeX for maths), what you checked and how, what remains uncertain, and sources with links. Say plainly which claims you verified and which you did not.
+        """
+    }
+
+    /// A file name from the question: its first words, safe for the file system, with the date.
+    static func fileName(_ question: String, date: Date) -> String {
+        let words = question.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(7).joined(separator: "-")
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HHmm"
+        return "\(f.string(from: date)) \(words.isEmpty ? "research" : String(words.prefix(60))).md"
+    }
+
+    func start(_ question: String, folder: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        let job = Job(id: UUID(), question: q, folder: folder, started: Date())
+        jobs.insert(job, at: 0)
+        // Make sure there is somewhere on the dock to see it.
+        if let main = Store.shared.mainDock, !main.items.contains(where: { $0.kind == .widget && $0.value == "research" }) { Store.shared.addItem(.widget("research"), to: main.id) }
+        processes[job.id] = ClaudeTool.run(Research.prompt(q), folder: URL(fileURLWithPath: folder), tools: Research.tools, timeout: 30 * 60) { [weak self] text in
+            self?.finish(job.id, text: text)
+        }
+    }
+
+    private func finish(_ id: UUID, text: String?) {
+        processes[id] = nil
+        guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[i].finished = Date()
+        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try? FileManager.default.createDirectory(at: Research.outputFolder, withIntermediateDirectories: true)
+            let file = Research.outputFolder.appendingPathComponent(Research.fileName(jobs[i].question, date: jobs[i].started))
+            let body = "# \(jobs[i].question)\n\n*Asked from Ledge on \(jobs[i].started.formatted(date: .abbreviated, time: .shortened)), in \(jobs[i].folder).*\n\n\(text)"
+            if (try? body.write(to: file, atomically: true, encoding: .utf8)) != nil { jobs[i].file = file.path } else { jobs[i].failed = true }
+        } else {
+            jobs[i].failed = true
+        }
+        unseen += 1
+        NSSound(named: "Glass")?.play()
+    }
+
+    func cancel(_ id: UUID) {
+        processes[id]?.terminate()
+    }
+
+    func clearFinished() { jobs.removeAll { !$0.running } }
+}
+
+/// The Research tile: how many are running, and the list of answers.
+struct ResearchTile: View {
+    @Environment(\.dockEdge) var dockEdge
+    @ObservedObject var research = Research.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        TileBox(active: open) {
+            VStack(spacing: 2) {
+                Image(systemName: research.running > 0 ? "sparkles" : "sparkle").font(.system(size: 17)).foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
+                    .modifier(Launching(on: research.running > 0))
+                Text(research.running > 0 ? "\(research.running)" : "\(research.jobs.count)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+            }
+        }
+        .overlay(alignment: .topTrailing) { if research.unseen > 0 { BadgeMark(text: "\(research.unseen)").offset(x: 3, y: -3) } }
+        .popTap($open) { research.unseen = 0 }
+        .help(research.running > 0 ? "Claude is researching (\(research.running) running)" : "Research: answers from Claude")
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Research").font(.headline)
+                    Spacer()
+                    Button("Open Folder") { NSWorkspace.shared.open(Research.outputFolder) }.disabled(!FileManager.default.fileExists(atPath: Research.outputFolder.path))
+                    Button("Clear") { research.clearFinished() }.disabled(research.jobs.allSatisfy(\.running))
+                }
+                if research.jobs.isEmpty {
+                    Text("Press Command-Space, type \u{201C}research\u{201D} and what you want looked into. Claude works on it in your research folder in the background and saves the answer here.").font(.caption).foregroundStyle(.secondary).frame(width: 320, alignment: .leading)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(research.jobs) { job in
+                            HStack(spacing: 8) {
+                                if job.running { ProgressView().controlSize(.small) } else { Image(systemName: job.failed ? "exclamationmark.triangle" : "doc.text").foregroundStyle(job.failed ? Color.orange : Color.secondary) }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(job.question).font(.system(size: 12)).lineLimit(2)
+                                    Text(job.running ? "Working since \(job.started.formatted(date: .omitted, time: .shortened)) in \(URL(fileURLWithPath: job.folder).lastPathComponent)" : job.failed ? "No answer came back" : "Done \(job.finished?.formatted(date: .omitted, time: .shortened) ?? "")")
+                                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                if job.running { Button("Stop") { research.cancel(job.id) }.controlSize(.small) }
+                            }
+                            .padding(.vertical, 5).padding(.horizontal, 8)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                            .onTapGesture { if let f = job.file { NSWorkspace.shared.open(URL(fileURLWithPath: f)) } }
+                            .help(job.file ?? job.question)
+                        }
+                    }
+                }
+                .frame(maxHeight: 320)
+            }
+            .padding(12).frame(width: 350)
         }
     }
 }

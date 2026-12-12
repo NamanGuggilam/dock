@@ -49,6 +49,7 @@ enum CoreWidgets {
         WidgetDef("clipboard", "Clipboard", "Utilities", "doc.on.clipboard") { _ in ClipboardTile() },
         WidgetDef("calculator", "Calculator", "Utilities", "plus.forwardslash.minus") { _ in CalculatorTile() },
         WidgetDef("zen", "Zen", "Ledge", "leaf") { _ in ZenTile() },
+        WidgetDef("research", "Research (answers from Claude)", "Ledge", "sparkles") { _ in ResearchTile() },
         WidgetDef("settings", "Dock Manager button", "Ledge", "gearshape") { _ in SettingsTile() },
     ]
 }

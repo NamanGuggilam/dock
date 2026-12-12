@@ -337,6 +337,18 @@ struct GeneralSettings: View {
                 Toggle("Command-Space opens the launcher", isOn: Binding(get: { store.config.commandSpace }, set: { store.setCommandSpace($0) }))
                 Text("That shortcut is Spotlight's, so Spotlight's is switched off while this is on, and comes back when you turn it off or quit Ledge. Option-Space always opens the launcher.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Research folders") {
+                ForEach(store.config.researchFolders, id: \.self) { f in
+                    HStack {
+                        Image(systemName: "folder").foregroundStyle(.secondary)
+                        Text((f as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button { store.config.researchFolders.removeAll { $0 == f } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                }
+                Button("Add Folder…") { for u in pickFiles(apps: false) where !store.config.researchFolders.contains(u.path) { store.config.researchFolders.append(u.path) } }
+                Text("In the launcher, type \u{201C}research\u{201D} and what you want looked into. Claude works in one of these folders in the background (it can read the folder and search the web, not change files) and saves the answer in Documents, Ledge Research.").font(.caption).foregroundStyle(.secondary)
+            }
             Section("Zen") {
                 Toggle("Zen is on", isOn: Binding(get: { Zen.shared.on }, set: { on in if on != Zen.shared.on { Zen.shared.toggle() } }))
                 Toggle("Ask Claude which sites and apps a task needs", isOn: $store.config.zenAsk)

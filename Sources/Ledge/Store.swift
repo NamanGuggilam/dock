@@ -143,8 +143,14 @@ struct Config: Codable {
     var longitude: Double?
     /// A short note kept by the Note widget.
     var note = ""
+    /// Folders research mode can work in (the first is the default).
+    var researchFolders: [String] = Config.defaultResearchFolders()
 
     static let defaultZenApps = ["Crunchyroll", "Netflix", "Hulu", "Disney", "Prime Video", "Max", "Twitch", "YouTube", "TikTok", "TV", "Steam", "Discord"]
+    /// Your research projects, if they are where they usually are.
+    static func defaultResearchFolders() -> [String] {
+        ["ER-EPR", "tda-normal-forms", "tda-sweep"].map { NSHomeDirectory() + "/projects/" + $0 }.filter { FileManager.default.fileExists(atPath: $0) }
+    }
     static let mainWidgets = ["apps", "open", "minimized", "zen", "clock", "weather", "calculator", "system", "clipboard", "awake", "shelf"]
 
     /// A first set of docks: the main one at the bottom, a flip clock and a music dock floating at the top.
@@ -298,7 +304,7 @@ final class Store: ObservableObject {
         guard Zen.shared.on, dock.main else { return dock.items }
         return dock.items.filter { $0.kind == .widget && Store.zenKeep.contains($0.value) }
     }
-    static let zenKeep: Set<String> = ["apps", "open", "minimized", "zen", "clock", "flipClock", "secondsClock", "date", "calculator", "nowPlaying", "note", "stopwatch", "settings"]
+    static let zenKeep: Set<String> = ["research", "apps", "open", "minimized", "zen", "clock", "flipClock", "secondsClock", "date", "calculator", "nowPlaying", "note", "stopwatch", "settings"]
 
     func addItem(_ item: DockItem, to id: UUID) {
         update(id) { d in

@@ -34,7 +34,16 @@ to search (initials work: "gc" finds Google Chrome), type a sum to get its answe
 close. The bar is also Claude: type a question or what you want done ("turn the volume down and open Notes") and press
 Return (Shift-Return always asks). Claude answers and Ledge carries out a fixed set of actions (open an app, a site or
 a settings pane, search, volume, dark mode, Zen, copy); Claude never runs commands itself. It uses the `claude` tool
-on this Mac with your account; what you type and your app names are sent.
+on this Mac with your account; what you type and your app names are sent. Obvious commands ("open notes", "volume 30",
+"dark mode", "zen ACT prep", "settings wifi", "search …") are done by Ledge itself with no round trip; other questions go
+to the fastest model.
+
+## Research mode
+In the launcher type `research` and what you want looked into, pick the folder, press Return. Claude runs in the
+background in that research folder (so its notes and Claude's memory of it apply) with read-only tools and web search;
+it cannot change files or run commands. The answer is saved as Markdown in `~/Documents/Ledge Research/` and listed on
+the Research tile, which pulses while a job runs and plays a sound when one finishes. Folders are set in the Dock
+Manager, General. `Ledge --research "<question>" <folder>` runs one from the command line.
 
 ## Zen
 The leaf tile is one switch for the desktop. Click it, say what you are working on (or nothing), and start.

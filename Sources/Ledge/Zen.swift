@@ -162,27 +162,8 @@ enum ZenAdvisor {
     static func suggest(task: String, done: @escaping (Advice?) -> Void) {
         guard let tool else { return done(nil) }
         let prompt = "Someone is about to do focused work on this: \(task.prefix(200)). Reply with ONLY a JSON object, no prose, of the form {\"sites\": [up to 6 bare website domains they are likely to need, like \"wiley.com\"], \"apps\": [up to 4 names of Mac apps they are likely to need]}."
-        DispatchQueue.global(qos: .userInitiated).async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: tool)
-            p.arguments = ["-p", prompt]
-            p.currentDirectoryURL = FileManager.default.temporaryDirectory
-            // Use the account the tool is signed in with, not a key that happens to be in the environment.
-            var env = ProcessInfo.processInfo.environment
-            for key in env.keys where key.hasPrefix("ANTHROPIC_") || key.hasPrefix("CLAUDE") { env[key] = nil }
-            p.environment = env
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            p.standardInput = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return DispatchQueue.main.async { done(nil) } }
-            // Give up after a while rather than hold the session.
-            DispatchQueue.global().asyncAfter(deadline: .now() + 40) { if p.isRunning { p.terminate() } }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            let advice = parse(String(data: data, encoding: .utf8) ?? "")
-            DispatchQueue.main.async { done(advice) }
-        }
+        _ = tool
+        ClaudeTool.run(prompt, model: "haiku", timeout: 40) { text in done(text.flatMap(parse)) }
     }
 
     /// The first JSON object in the reply, cleaned: bare lower-case domains, plain app names.

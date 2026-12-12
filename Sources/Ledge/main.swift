@@ -74,6 +74,19 @@ if args.contains("--self-test") {
     }())
     check("assistant: Return asks Claude for questions and phrases, opens apps for names and works out sums", LauncherModel.isQuestion("what is the capital of France", matches: 0) && LauncherModel.isQuestion("turn on dark mode", matches: 2) && LauncherModel.isQuestion("notes?", matches: 1) && LauncherModel.isQuestion("zzzz", matches: 0) && !LauncherModel.isQuestion("notes", matches: 1) && !LauncherModel.isQuestion("google chrome", matches: 1) && !LauncherModel.isQuestion("24*18", matches: 0) && !LauncherModel.isQuestion("a", matches: 0))
     check("fan: one row per item plus the folder, leaning more the higher it goes; it holds the dock open", Fan.size(count: 3).height == 4 * Fan.row + 16 && Fan.lean(0) == 0 && Fan.lean(3) > Fan.lean(2) && StripController.holdsStripOpen(className: "Ledge.FanPanel", titled: false))
+    check("bar: obvious commands are done locally, anything unsure goes to Claude", { () -> Bool in
+        let apps = ["Notes", "Google Chrome"]
+        let a = { (q: String) in LocalCommands.parse(q, apps: apps)?.actions }
+        return a("open notes") == [.openApp("Notes")] && a("Open Google Chrome") == [.openApp("Google Chrome")] && a("open the pod bay doors") == nil
+            && a("volume 30") == [.volume(30)] && a("volume 300") == nil && a("mute") == [.volume(0)]
+            && a("dark mode") == [.darkMode(true)] && a("dark mode off") == [.darkMode(false)] && a("light mode") == [.darkMode(false)]
+            && a("zen") == [.zen(task: "")] && a("zen ACT prep") == [.zen(task: "ACT prep")] && a("zen off") == [.zenOff]
+            && a("settings wifi") == [.openSettings("wifi")] && a("open wi-fi settings") == [.openSettings("wifi")] && a("search Kerr metric") == [.webSearch("Kerr metric")]
+            && a("what is 2 + 2") == nil && a("notes") == nil
+    }())
+    check("research: the bar recognises a research request, and its file name is safe", LauncherModel.researchRequest("research: does the ISCO bound hold for extremal Kerr-Newman?") == "does the ISCO bound hold for extremal Kerr-Newman?" && LauncherModel.researchRequest("Research the ER=EPR wormhole traversability literature") == "the ER=EPR wormhole traversability literature" && LauncherModel.researchRequest("research") == nil && LauncherModel.researchRequest("researchgate") == nil && LauncherModel.researchRequest("notes") == nil
+        && Research.fileName("Does the ISCO bound hold? (r/M)", date: Date(timeIntervalSince1970: 0)).hasSuffix(" does-the-isco-bound-hold-r-m.md") && !Research.fileName("a/b:c", date: Date()).contains("/"))
+    check("claude tool: quick asks use the fast model; research gets read-only tools", ClaudeTool.arguments(prompt: "x", model: "haiku", tools: []) == ["-p", "x", "--model", "haiku"] && ClaudeTool.arguments(prompt: "x", model: nil, tools: Research.tools) == ["-p", "x", "--allowedTools", "Read,Grep,Glob,WebSearch,WebFetch"] && !Research.tools.contains("Bash") && !Research.tools.contains("Write") && !Research.tools.contains("Edit"))
     check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
     check("zen: whole words close an app, parts of words do not", Zen.blocks("Apple TV", list: ["TV"]) && Zen.blocks("Crunchyroll", list: ["crunchyroll"]) && Zen.blocks("Prime Video", list: ["Prime Video"]) && !Zen.blocks("Activity Monitor", list: ["TV", "Max"]) && !Zen.blocks("Maxon Cinema", list: ["Max"]) && !Zen.blocks("Notes", list: []))
     check("zen: the state file round trips with its task, and a missing one is off", { () -> Bool in
@@ -139,6 +152,18 @@ if let i = args.firstIndex(of: "--ask"), args.indices.contains(i + 1) {
         print(reply.map { "say: \($0.say)\nactions: \($0.actions)" } ?? "no reply")
         exit(reply == nil ? 1 : 0)
     }
+    RunLoop.main.run()
+}
+
+// `Ledge --research "<question>" <folder>`: run one research job as the launcher would and print where it was saved.
+if let i = args.firstIndex(of: "--research"), args.indices.contains(i + 2) {
+    Research.shared.start(args[i + 1], folder: args[i + 2])
+    let watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        guard let job = Research.shared.jobs.first, !job.running else { return }
+        print(job.file.map { "saved: \($0)" } ?? "failed: no answer came back")
+        exit(job.failed ? 1 : 0)
+    }
+    _ = watch
     RunLoop.main.run()
 }
 
