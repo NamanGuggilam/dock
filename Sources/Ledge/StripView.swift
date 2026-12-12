@@ -969,6 +969,21 @@ struct AppTile: View {
 // ── A folder on a dock ─────────────────────────────────────────────────────
 struct FolderTile: View {
     let item: DockItem
+
+    /// The symbol for a folder: its own for the well-known ones, a plain folder for the rest.
+    static func symbol(_ path: String, home: String = NSHomeDirectory()) -> String {
+        switch path.hasSuffix("/") ? String(path.dropLast()) : path {
+        case home + "/Downloads": return "arrow.down.circle"
+        case home + "/Documents": return "doc"
+        case home + "/Desktop": return "menubar.dock.rectangle"
+        case home + "/Pictures": return "photo"
+        case home + "/Movies": return "film"
+        case home + "/Music": return "music.note"
+        case home: return "house"
+        case "/Applications": return "square.grid.2x2"
+        default: return "folder"
+        }
+    }
     @Environment(\.dockEdge) var dockEdge
     @Environment(\.dockID) var dockID
     @EnvironmentObject var store: Store
@@ -976,7 +991,8 @@ struct FolderTile: View {
 
     var body: some View {
         TileBox(active: open) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.value)).resizable().aspectRatio(contentMode: .fit).padding(5)
+            // A plain line symbol like the other tiles, not the Mac's own folder picture.
+            Image(systemName: FolderTile.symbol(item.value)).font(.system(size: 19))
         }
         // On a dock along the bottom a folder fans out like the Dock's stacks; elsewhere it opens as a grid of pictures.
         .onTapGesture {

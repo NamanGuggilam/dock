@@ -150,6 +150,7 @@ if args.contains("--self-test") {
             && BarActions.search("dock settings", in: BarActions.builtIn).first?.id == "manager" && BarActions.search("dock", in: BarActions.builtIn).first?.id == "manager"
             && BarModel.compose(query: "dock settings", mode: .all, apps: [], mostUsed: [], actions: BarActions.builtIn, files: [], recent: [], clips: [], canAsk: true).first?.id == "action:manager"
     }())
+    check("folder tiles: a line symbol of their own for the well-known folders, a plain folder otherwise", FolderTile.symbol("/Users/x/Downloads", home: "/Users/x") == "arrow.down.circle" && FolderTile.symbol("/Users/x/Downloads/", home: "/Users/x") == "arrow.down.circle" && FolderTile.symbol("/Users/x/projects", home: "/Users/x") == "folder" && FolderTile.symbol("/Users/x", home: "/Users/x") == "house")
     check("fan: one row per item plus the folder, leaning more the higher it goes; it holds the dock open", Fan.size(count: 3).height == 4 * Fan.row + 16 && Fan.lean(0) == 0 && Fan.lean(3) > Fan.lean(2) && StripController.holdsStripOpen(className: "Ledge.FanPanel", titled: false))
     check("bar: obvious commands are done locally, anything unsure goes to Claude", { () -> Bool in
         let apps = ["Notes", "Google Chrome"]
