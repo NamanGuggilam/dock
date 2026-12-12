@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if store.config.commandSpace { SpotlightKey.take() }
         Launcher.shared.registerHotKeys(commandSpace: store.config.commandSpace)
         if env["LEDGE_LAUNCHER"] != nil { Launcher.shared.open() }
+        if env["LEDGE_GALLERY"] != nil { WidgetGallery.shared.show() }
+        if let shot = env["LEDGE_GALLERY_SHOT"] { WidgetGallery.shared.save(to: shot) }
         if env["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show(dock: nil) }
         // Being stopped from outside (a rebuild, a log out) must still give the Mac's Dock back.
         for sig in [SIGTERM, SIGINT, SIGHUP] {

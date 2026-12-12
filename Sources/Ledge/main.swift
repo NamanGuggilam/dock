@@ -66,6 +66,13 @@ if args.contains("--self-test") {
     }())
     check("now playing: progress is a share of the track, and nothing when unknown", NowPlayingTile.fraction(elapsed: 30, duration: 120) == 0.25 && NowPlayingTile.fraction(elapsed: nil, duration: 120) == 0 && NowPlayingTile.fraction(elapsed: 500, duration: 120) == 1)
     check("links: what is typed becomes an address, or is refused", LinkTile.address("github.com") == "https://github.com" && LinkTile.address("http://a.example/x") == "http://a.example/x" && LinkTile.address("not a link") == nil && LinkTile.address("") == nil && LinkTile.host("https://www.github.com/x") == "github.com")
+    check("assistant: a reply's JSON becomes an answer and only the actions Ledge knows", { () -> Bool in
+        let apps = ["Notes", "Lumen"]
+        let r = Assistant.parse("Sure:\n{\"say\":\"Opening Notes.\",\"actions\":[{\"type\":\"open_app\",\"name\":\"notes\"},{\"type\":\"open_app\",\"name\":\"Not Installed\"},{\"type\":\"run_shell\",\"cmd\":\"rm -rf\"},{\"type\":\"volume\",\"level\":250},{\"type\":\"open_url\",\"url\":\"file:///etc/passwd\"},{\"type\":\"open_settings\",\"pane\":\"WiFi\"},{\"type\":\"dark_mode\",\"on\":true}]}", apps: apps)
+        return r == Assistant.Reply(say: "Opening Notes.", actions: [.openApp("Notes"), .volume(100), .openSettings("wifi"), .darkMode(true)])
+            && Assistant.parse("{\"say\":\"42\"}", apps: apps) == Assistant.Reply(say: "42", actions: []) && Assistant.parse("no json", apps: apps) == nil && Assistant.parse("{}", apps: apps) == nil
+    }())
+    check("assistant: Return asks Claude for questions and phrases, opens apps for names and works out sums", LauncherModel.isQuestion("what is the capital of France", matches: 0) && LauncherModel.isQuestion("turn on dark mode", matches: 2) && LauncherModel.isQuestion("notes?", matches: 1) && LauncherModel.isQuestion("zzzz", matches: 0) && !LauncherModel.isQuestion("notes", matches: 1) && !LauncherModel.isQuestion("google chrome", matches: 1) && !LauncherModel.isQuestion("24*18", matches: 0) && !LauncherModel.isQuestion("a", matches: 0))
     check("colour: hex round trip", Color(hex: "#5B8DEF")?.hex == "#5B8DEF" && Color(hex: "nope") == nil)
     check("zen: whole words close an app, parts of words do not", Zen.blocks("Apple TV", list: ["TV"]) && Zen.blocks("Crunchyroll", list: ["crunchyroll"]) && Zen.blocks("Prime Video", list: ["Prime Video"]) && !Zen.blocks("Activity Monitor", list: ["TV", "Max"]) && !Zen.blocks("Maxon Cinema", list: ["Max"]) && !Zen.blocks("Notes", list: []))
     check("zen: the state file round trips with its task, and a missing one is off", { () -> Bool in
@@ -121,6 +128,15 @@ if let i = args.firstIndex(of: "--advise"), args.indices.contains(i + 1) {
     ZenAdvisor.suggest(task: args[i + 1]) { advice in
         print(advice.map { "sites: \($0.sites)\napps: \($0.apps)" } ?? "no advice")
         exit(advice == nil ? 1 : 0)
+    }
+    RunLoop.main.run()
+}
+
+// `Ledge --ask "open notes"`: ask Claude as the launcher would and print what it would say and do (nothing is done).
+if let i = args.firstIndex(of: "--ask"), args.indices.contains(i + 1) {
+    Assistant.ask(args[i + 1], apps: AppCatalog.scan()) { reply in
+        print(reply.map { "say: \($0.say)\nactions: \($0.actions)" } ?? "no reply")
+        exit(reply == nil ? 1 : 0)
     }
     RunLoop.main.run()
 }

@@ -137,6 +137,12 @@ final class Weather: ObservableObject {
     @Published private(set) var high: Double?
     @Published private(set) var low: Double?
     @Published private(set) var code: Int?
+    /// The next few days (today first), for the forecast widget. Empty until the first answer arrives.
+    @Published private(set) var daily: [Day] = []
+    /// Wind now: speed in `windUnit`, the direction it blows FROM in degrees (0 = north), and gusts.
+    @Published private(set) var windSpeed: Double?
+    @Published private(set) var windDirection: Double?
+    @Published private(set) var windGusts: Double?
     @Published private(set) var place: String = ""
     @Published private(set) var error: String?
     private var timer: Timer?
@@ -144,6 +150,16 @@ final class Weather: ObservableObject {
     private let metric = Locale.current.measurementSystem != .us
 
     var unit: String { metric ? "°C" : "°F" }
+    /// Wind speed unit follows the Mac's measurement system, like the temperature.
+    var windUnit: String { metric ? "km/h" : "mph" }
+
+    /// One forecast day: the date as Open-Meteo gives it ("2026-06-14"), its weather code and high / low.
+    struct Day: Equatable {
+        let date: String
+        let code: Int?
+        let high: Double?
+        let low: Double?
+    }
 
     private init() {
         place = store.config.city
@@ -160,6 +176,10 @@ final class Weather: ObservableObject {
             store.config.latitude = nil
             store.config.longitude = nil
             temperature = nil
+            daily = []
+            windSpeed = nil
+            windDirection = nil
+            windGusts = nil
             place = ""
             return
         }
@@ -182,9 +202,10 @@ final class Weather: ObservableObject {
         c.queryItems = [
             URLQueryItem(name: "latitude", value: String(format: "%.3f", lat)),
             URLQueryItem(name: "longitude", value: String(format: "%.3f", lon)),
-            URLQueryItem(name: "current", value: "temperature_2m,weather_code"),
-            URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
-            URLQueryItem(name: "forecast_days", value: "1"),
+            URLQueryItem(name: "current", value: "temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m"),
+            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min"),
+            URLQueryItem(name: "forecast_days", value: "4"),
+            URLQueryItem(name: "wind_speed_unit", value: metric ? "kmh" : "mph"),
             URLQueryItem(name: "temperature_unit", value: metric ? "celsius" : "fahrenheit"),
             URLQueryItem(name: "timezone", value: "auto"),
         ]
@@ -194,8 +215,12 @@ final class Weather: ObservableObject {
             self.error = nil
             self.temperature = r.current.temperature_2m
             self.code = r.current.weather_code
-            self.high = r.daily.temperature_2m_max.first
-            self.low = r.daily.temperature_2m_min.first
+            self.high = r.daily?.temperature_2m_max?.first ?? nil
+            self.low = r.daily?.temperature_2m_min?.first ?? nil
+            self.windSpeed = r.current.wind_speed_10m
+            self.windDirection = r.current.wind_direction_10m
+            self.windGusts = r.current.wind_gusts_10m
+            self.daily = Weather.days(r.daily)
         }
     }
 
@@ -213,10 +238,29 @@ final class Weather: ObservableObject {
         let results: [Hit]?
     }
     private struct Forecast: Decodable {
-        struct Current: Decodable { let temperature_2m: Double; let weather_code: Int }
-        struct Daily: Decodable { let temperature_2m_max: [Double]; let temperature_2m_min: [Double] }
+        // Everything but the temperature and code is optional so an answer with fields missing still decodes.
+        struct Current: Decodable {
+            let temperature_2m: Double
+            let weather_code: Int
+            let wind_speed_10m: Double?
+            let wind_direction_10m: Double?
+            let wind_gusts_10m: Double?
+        }
         let current: Current
-        let daily: Daily
+        let daily: Daily?
+    }
+    fileprivate struct Daily: Decodable {
+        let time: [String]?
+        let weather_code: [Int?]?
+        let temperature_2m_max: [Double?]?
+        let temperature_2m_min: [Double?]?
+    }
+
+    /// Lines the daily arrays up into days (a missing array or a missing entry just leaves that field empty).
+    fileprivate static func days(_ d: Daily?) -> [Day] {
+        guard let d, let times = d.time else { return [] }
+        func at<T>(_ a: [T?]?, _ i: Int) -> T? { a.flatMap { i < $0.count ? $0[i] : nil } }
+        return times.enumerated().map { i, t in Day(date: t, code: at(d.weather_code, i), high: at(d.temperature_2m_max, i), low: at(d.temperature_2m_min, i)) }
     }
 
     /// SF Symbol and a word for a WMO weather code.

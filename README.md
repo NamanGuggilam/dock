@@ -21,10 +21,20 @@ never takes focus from the app you are in.
 - The Mac Dock's bounce is switched off while Ledge replaces it; Ledge pulses an app's icon while it launches, and can
   show badges (needs Accessibility permission).
 
+## Docks and widgets
+The gear tile opens the Dock Manager: a list of docks (the main one, and any you add, pinned to an edge or floating
+with a drag grip), each with Items (widgets, apps, folders, links), Style (theme, material, tint, icon size, spacing,
+thickness, corner), Position and Behaviour. The widget catalogue is in `Sources/Ledge/Widgets*.swift`: one `WidgetDef`
+per widget, wide on a horizontal dock and compact on a vertical one. `LEDGE_GALLERY=1` opens a window showing all of
+them; `LEDGE_GALLERY_SHOT=<file>` saves that as a picture.
+
 ## Launcher
-Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, or Option-Space from anywhere. Type to
-search (initials work: "gc" finds Google Chrome), type a sum to get its answer (Return copies it), arrows and Return to
-open, Esc to close. "By kind" groups apps the way macOS files them.
+Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, Command-Space or Option-Space. Type
+to search (initials work: "gc" finds Google Chrome), type a sum to get its answer, arrows and Return to open, Esc to
+close. The bar is also Claude: type a question or what you want done ("turn the volume down and open Notes") and press
+Return (Shift-Return always asks). Claude answers and Ledge carries out a fixed set of actions (open an app, a site or
+a settings pane, search, volume, dark mode, Zen, copy); Claude never runs commands itself. It uses the `claude` tool
+on this Mac with your account; what you type and your app names are sent.
 
 ## Zen
 The leaf tile is one switch for the desktop. Click it, say what you are working on (or nothing), and start.

@@ -379,3 +379,111 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 }
+
+/// Every widget in the catalogue drawn at dock size, wide and compact, in one window: for looking them over while
+/// building (LEDGE_GALLERY=1), and a quick way to see what there is.
+final class WidgetGallery {
+    static let shared = WidgetGallery()
+    private var window: NSWindow?
+
+    /// Save the whole gallery as a PNG (LEDGE_GALLERY_SHOT=<file>), without needing it on screen.
+    func save(to path: String) {
+        let host = NSHostingView(rootView: GalleryView(flat: true).environmentObject(Store.shared).frame(width: 1180))
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = host
+        let size = host.fittingSize
+        w.setContentSize(size)
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        // Give the widgets a moment to read their first values before the picture is taken.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    func show() {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 860), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.title = "Ledge Widgets"
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: GalleryView().environmentObject(Store.shared))
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+struct GalleryView: View {
+    private let tile: CGFloat = 58
+    /// For saving it as a picture: draw it all, without the scroll view.
+    var flat = false
+
+    var body: some View {
+        if flat { content.background(Color(nsColor: .underPageBackgroundColor)).environment(\.dockEdge, .top) } else { scrolling }
+    }
+
+    private var scrolling: some View {
+        ScrollView { content }
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .environment(\.dockEdge, .top)
+    }
+
+    private var content: some View {
+        Group {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(WidgetRegistry.categories, id: \.self) { cat in
+                    let defs = WidgetRegistry.all.filter { $0.category == cat }
+                    if !defs.isEmpty {
+                        Text(cat).font(.headline)
+                        FlowRows(defs: defs, tile: tile)
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+}
+
+/// Widgets laid out in rows that wrap, each with its name, its wide form and its compact form.
+struct FlowRows: View {
+    let defs: [WidgetDef]
+    let tile: CGFloat
+
+    var body: some View {
+        let rows = FlowRows.rows(widths: defs.map { tile * $0.span + tile + 26 }, limit: 1120)
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows, id: \.self) { row in
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(row, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                defs[i].make(false).frame(width: tile * defs[i].span, height: tile)
+                                defs[i].make(true).frame(width: tile, height: tile)
+                            }
+                            .padding(6).background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            Text(defs[i].name).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pack item indexes into rows no wider than `limit`.
+    static func rows(widths: [CGFloat], limit: CGFloat) -> [[Int]] {
+        var out: [[Int]] = [[]], used: CGFloat = 0
+        for (i, w) in widths.enumerated() {
+            if !out[out.count - 1].isEmpty, used + w > limit {
+                out.append([])
+                used = 0
+            }
+            out[out.count - 1].append(i)
+            used += w + 14
+        }
+        return out
+    }
+}

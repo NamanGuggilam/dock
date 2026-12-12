@@ -127,9 +127,18 @@ enum Sum {
 final class LauncherModel: ObservableObject {
     static let shared = LauncherModel()
     static let columns = 7
-    @Published var query = "" { didSet { selection = 0 } }
+    @Published var query = "" {
+        didSet {
+            selection = 0
+            if query != oldValue { reply = nil; replyFailed = false }
+        }
+    }
     @Published var selection = 0
     @Published var byKind = false
+    /// Claude: thinking, and its last answer with what it did.
+    @Published var asking = false
+    @Published var reply: Assistant.Reply?
+    @Published var replyFailed = false
     @Published private(set) var apps: [AppEntry] = []
     private var icons: [String: NSImage] = [:]
 
@@ -142,6 +151,32 @@ final class LauncherModel: ObservableObject {
         let i = NSWorkspace.shared.icon(forFile: path)
         icons[path] = i
         return i
+    }
+
+    /// Is this something to ask Claude, not an app to open? More than one word and not a sum, or it ends with "?",
+    /// or no app matches it at all.
+    static func isQuestion(_ query: String, matches: Int) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2, Sum.answer(q) == nil else { return false }
+        if q.hasSuffix("?") || matches == 0 { return true }
+        return q.split(separator: " ").count >= 3
+    }
+
+    /// Ask Claude what was typed; it answers and Ledge does what it says to do.
+    func ask() {
+        let question = query.trimmingCharacters(in: .whitespaces)
+        guard !question.isEmpty, !asking else { return }
+        asking = true
+        reply = nil
+        replyFailed = false
+        let apps = self.apps
+        Assistant.ask(question, apps: apps) { [weak self] r in
+            guard let self, self.query.trimmingCharacters(in: .whitespaces) == question else { self?.asking = false; return }
+            self.asking = false
+            self.reply = r
+            self.replyFailed = r == nil
+            for a in r?.actions ?? [] { Assistant.perform(a, apps: apps) }
+        }
     }
 
     func move(_ delta: Int) {
@@ -215,6 +250,11 @@ final class Launcher {
         case kVK_UpArrow: model.move(-LauncherModel.columns); return nil
         case kVK_DownArrow: model.move(LauncherModel.columns); return nil
         case kVK_Return, kVK_ANSI_KeypadEnter:
+            // Shift-Return always asks Claude; Return asks when what was typed reads as a question, not an app.
+            if Assistant.available, e.modifierFlags.contains(.shift) || LauncherModel.isQuestion(model.query, matches: model.results.count) {
+                model.ask()
+                return nil
+            }
             if let sum = Sum.answer(model.query) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(sum, forType: .string)
@@ -264,16 +304,40 @@ struct LauncherView: View {
         VStack(spacing: 22) {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search apps, or type a sum", text: $model.query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
+                    Image(systemName: "sparkle").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
+                    TextField(Assistant.available ? "Ask Claude, or search apps" : "Search apps, or type a sum", text: $model.query).textFieldStyle(.plain).font(.system(size: 17)).focused($typing)
+                    if model.asking { ProgressView().controlSize(.small) }
+                    else if Assistant.available && !model.query.isEmpty {
+                        Button { model.ask() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 20)).foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34)) }
+                            .buttonStyle(.plain).help("Ask Claude (Shift-Return)")
+                    }
                 }
-                .padding(.horizontal, 16).frame(width: 420, height: 44)
+                .padding(.horizontal, 16).frame(width: 520, height: 44)
                 .modifier(Glassy(radius: 22))
                 Picker("", selection: $model.byKind) {
                     Text("All").tag(false)
                     Text("By kind").tag(true)
                 }
                 .pickerStyle(.segmented).frame(width: 150).disabled(!model.query.isEmpty)
+            }
+            if model.asking || model.reply != nil || model.replyFailed {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkle").foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
+                        Text("Claude").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    }
+                    if model.asking { Text("Thinking…").foregroundStyle(.secondary) }
+                    if model.replyFailed { Text("Claude did not answer. Check that the claude tool is signed in, then try again.").foregroundStyle(.secondary) }
+                    if let r = model.reply {
+                        Text(r.say).font(.system(size: 15)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        ForEach(Array(r.actions.enumerated()), id: \.offset) { _, a in
+                            Label(Assistant.label(a), systemImage: "checkmark.circle").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(16).frame(width: 640, alignment: .leading)
+                .modifier(Glassy(radius: 20))
+                .onTapGesture {}  // a click on the answer does not close the launcher
             }
             if let sum {
                 Text("= \(sum)").font(.system(size: 30, weight: .semibold, design: .rounded)).padding(.horizontal, 22).padding(.vertical, 10).modifier(Glassy(radius: 18))
