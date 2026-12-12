@@ -28,6 +28,7 @@ struct StripView: View {
     @EnvironmentObject var store: Store
     @ObservedObject var running = RunningApps.shared
     @ObservedObject var zen = Zen.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if let dock = store.dock(dockID) { content(dock) }
@@ -64,6 +65,7 @@ struct StripView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.colorScheme, dock.style.isDark ? .dark : colorScheme)
         .modifier(GlassBackground(style: dock.style))
         .environment(\.dockEdge, metrics.edge)
         .environment(\.dockID, dockID)

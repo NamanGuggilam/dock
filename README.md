@@ -118,6 +118,11 @@ weather (hourly, conditions, four-day, place), Mail and Notes tiles, sound outpu
 - Mail, Notes, Contacts and the microphone are only asked for after you click that widget.
 - `Ledge --gallery-shot out.png [id,id] [size]` draws the catalogue (or a few widgets) offscreen.
 
+## Dark Glass
+
+The "Dark Glass" theme (Dock Settings, Style) is Liquid Glass with a black wash, like NotchPad's card; what sits on a
+dark dock is drawn light. Docks that were on plain glass moved to it in settings version 8.
+
 ## The `desk` command
 
 `~/.local/bin/desk` (source: `Tools/desk.swift`, built by `build.sh`) is one command for the dock, NotchPad and Lumen,

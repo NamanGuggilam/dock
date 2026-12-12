@@ -377,7 +377,33 @@ final class PlanWindow {
         panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.maxY - panel.frame.height - 40))
         panel.orderFrontRegardless()
         panel.makeKey()
-        if Planner.shared.plan == nil { Planner.shared.gather() }
+        focusTyping(tries: 6)
+        // The inbox is read a moment later, so starting that work never competes with the panel appearing.
+        if Planner.shared.plan == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Planner.shared.gather() }
+        }
+    }
+
+    /// Put the cursor in the text box the moment the panel is up, so you can type straight away. (The view's own
+    /// request can arrive before the panel may take keys, and is then lost.) Tried again briefly while the view
+    /// is still being built.
+    private func focusTyping(tries: Int) {
+        guard let panel, panel.isVisible else { return }
+        if !(panel.firstResponder is NSTextView), let box = PlanWindow.textBox(in: panel.contentView) {
+            panel.makeKey()
+            panel.makeFirstResponder(box)
+        }
+        guard tries > 1, !(panel.firstResponder is NSTextView) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.focusTyping(tries: tries - 1) }
+    }
+
+    /// The first text box you can type in under a view.
+    static func textBox(in view: NSView?) -> NSView? {
+        guard let view else { return nil }
+        if let t = view as? NSTextView, t.isEditable { return t }
+        if let f = view as? NSTextField, f.isEditable { return f }
+        for sub in view.subviews { if let found = textBox(in: sub) { return found } }
+        return nil
     }
 
     func close() { panel?.orderOut(nil) }
@@ -635,6 +661,21 @@ enum PlanWidgets {
             ("plan: only events the planner made are ever removed", Planner.isOurs(notes: "Planned by Ledge\nhttps://x.org") && !Planner.isOurs(notes: "my own note") && !Planner.isOurs(notes: nil)),
             ("plan: a link opens as an address, or as a search", DayPlan.address("https://arxiv.org/abs/1")?.host == "arxiv.org" && DayPlan.address("arxiv.org")?.absoluteString == "https://arxiv.org" && DayPlan.address("Kerr-Newman ISCO")?.absoluteString.contains("google.com/search?q=Kerr-Newman%20ISCO") == true),
             ("plan: the block under way, else the next", p?.current(at: 600)?.title == "Kerr-Newman" && p?.current(at: 660)?.title == "Lunch" && p?.current(at: 800) == nil),
+            ("plan: the panel finds its text box to put the cursor in", {
+                let outer = NSView(), mid = NSView(), label = NSTextField(labelWithString: "x"), box = NSTextView()
+                outer.addSubview(label); outer.addSubview(mid); mid.addSubview(box)
+                let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+                let host = NSHostingView(rootView: PlanView())
+                w.contentView = host
+                host.layoutSubtreeIfNeeded()
+                return PlanWindow.textBox(in: outer) === box && PlanWindow.textBox(in: label) == nil && PlanWindow.textBox(in: host) != nil
+            }()),
+            ("style: dark glass counts as dark, plain and light looks do not", DockStyle.darkGlass.isDark && !DockStyle().isDark && !DockStyle(backdrop: .solid, tint: "#F4F4F6", tintStrength: 0.9).isDark && DockStyle(backdrop: .solid, tint: "#15161C", tintStrength: 0.92).isDark),
+            ("style: plain glass docks turn dark glass on upgrade, coloured ones stay", {
+                let old = ##"{"version": 7, "docks": [{"name": "A", "main": true, "style": {"backdrop": "glass", "tint": "", "tintStrength": 0.35}}, {"name": "B", "style": {"backdrop": "glass", "tint": "#3D8BFF", "tintStrength": 0.4}}]}"##
+                guard let c = ConfigCodec.decode(Data(old.utf8), dockApps: { [] }), c.docks.count == 2 else { return false }
+                return c.version == 8 && c.docks[0].style.isDark && c.docks[0].style.backdrop == .glass && c.docks[1].style.tint == "#3D8BFF"
+            }()),
             ("plan: the inbox list is read from a JSON array", DayPlan.parseWaiting(#"Sure: ["Reply to A", "", "Form due Friday"]"#) == ["Reply to A", "Form due Friday"] && DayPlan.parseWaiting("none").isEmpty),
         ]
     }

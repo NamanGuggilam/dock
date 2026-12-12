@@ -81,9 +81,21 @@ struct DockStyle: Codable, Equatable {
 
     var tintColor: Color? { Color(hex: tint) }
 
+    /// Liquid Glass with a black wash: see-through and dark, like NotchPad's card.
+    static let darkGlass = DockStyle(backdrop: .glass, tint: "#000000", tintStrength: 0.5)
+
+    /// A dark dock (a dark colour washed on strongly enough): what sits on it is drawn light.
+    var isDark: Bool {
+        let h = tint.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard h.count == 6, let v = UInt32(h, radix: 16), tintStrength >= 0.3 else { return false }
+        let luma = 0.299 * Double((v >> 16) & 0xFF) + 0.587 * Double((v >> 8) & 0xFF) + 0.114 * Double(v & 0xFF)
+        return luma < 80
+    }
+
     /// Ready-made looks (the Style tab's "Theme").
     static let themes: [(name: String, style: DockStyle)] = [
         ("Liquid Glass", DockStyle()),
+        ("Dark Glass", DockStyle.darkGlass),
         ("Clear", DockStyle(backdrop: .clearGlass)),
         ("Dark", DockStyle(backdrop: .solid, tint: "#15161C", tintStrength: 0.92)),
         ("Light", DockStyle(backdrop: .solid, tint: "#F4F4F6", tintStrength: 0.9)),
@@ -122,7 +134,7 @@ struct Dock: Codable, Identifiable, Equatable {
 struct Config: Codable {
     /// 3: several docks, each with its own items and look. 4: the two floating starter docks are gone (owner did not
     /// want them); more docks are added by hand in the Dock Manager.
-    var version = 7
+    var version = 8
     var docks: [Dock] = []
     /// Favourite apps (the Apps button and the launcher show them first).
     var favourites: [String] = []
@@ -235,6 +247,15 @@ enum ConfigCodec {
             // The Claude bar works out sums: the Calculator tile leaves the main dock too (still in the widget list).
             for i in c.docks.indices where c.docks[i].main { c.docks[i].items.removeAll { $0.kind == .widget && $0.value == "calculator" } }
             c.version = 7
+        }
+        if (obj["version"] as? Int ?? 3) < 8 {
+            // Dark Liquid Glass (owner's choice): docks still on plain glass turn dark; coloured and solid ones stay.
+            for i in c.docks.indices where [.glass, .clearGlass].contains(c.docks[i].style.backdrop) && c.docks[i].style.tint.isEmpty {
+                c.docks[i].style.backdrop = .glass
+                c.docks[i].style.tint = DockStyle.darkGlass.tint
+                c.docks[i].style.tintStrength = DockStyle.darkGlass.tintStrength
+            }
+            c.version = 8
         }
         return c
     }
