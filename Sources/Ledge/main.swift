@@ -32,7 +32,7 @@ if args.contains("--self-test") {
         let old = Data(#"{"version":2,"edge":"left","rest":"shown","tile":70,"hidden":["weather","pomodoro"],"pinned":[{"path":"/System/Applications/Notes.app"},{"path":"/tmp"}],"appsOnStrip":"none","zenApps":["TV"]}"#.utf8)
         guard let c = ConfigCodec.decode(old, dockApps: { ["/System/Applications/Calculator.app"] }), let main = c.docks.first else { return false }
         let widgets = main.items.filter { $0.kind == .widget }.map(\.value)
-        return c.version == 4 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
+        return c.version == 5 && main.main && main.edge == .left && main.rest == .shown && main.style.tile == 70
             && !widgets.contains("weather") && widgets.contains("apps") && widgets.last == "settings"
             && main.items.contains { $0.kind == .folder && $0.value == "/tmp" } && !main.items.contains { $0.kind == .app }
             && c.favourites == ["/System/Library/CoreServices/Finder.app", "/System/Applications/Calculator.app", "/System/Applications/Notes.app"]
@@ -136,6 +136,13 @@ if args.contains("--self-test") {
     check("brief: asked for by name; weather and finished research lead it", Brief.matches("brief") && Brief.matches("Morning brief!") && Brief.matches("good morning") && !Brief.matches("brief history of time") && !Brief.matches("briefcase")
         && Brief.local(weather: (41.6, 50.2, 33.0, "°F", "Austin"), research: ["isco bound", "er epr"]) == ["Weather in Austin: 42°F now, high 50°F, low 33°F.", "Research finished: isco bound; er epr."] && Brief.local(weather: nil, research: []).isEmpty
         && WidgetRegistry.all.contains { $0.id == "brief" } && BarActions.search("brief", in: BarActions.builtIn).first?.id == "brief")
+    check("fan: the panel is wide enough for the top item's lean, and it leans less when the screen edge is near", Fan.width >= Fan.pictureX + Fan.picture + Fan.lean(Fan.limit) + 30 && Fan.spread(room: 1000, count: 9) == 1 && Fan.spread(room: 10, count: 9) == 0 && Fan.spread(room: 90, count: 9) > 0.4 && Fan.spread(room: 90, count: 9) < 0.6)
+    check("today tile: a dock with Clock and Weather gets the one long tile where the first was; others are left alone", { () -> Bool in
+        let ids = { (items: [DockItem]) in items.map(\.value) }
+        return ids(ConfigCodec.joinClockAndWeather([.widget("apps"), .widget("clock"), .widget("system"), .widget("weather"), .widget("trash")])) == ["apps", "today", "system", "trash"]
+            && ids(ConfigCodec.joinClockAndWeather([.widget("weather"), .widget("clock")])) == ["today"] && ids(ConfigCodec.joinClockAndWeather([.widget("clock"), .widget("apps")])) == ["clock", "apps"]
+            && ids(ConfigCodec.joinClockAndWeather([.widget("today"), .widget("clock"), .widget("weather")])) == ["today", "clock", "weather"] && WidgetRegistry.byID["today"]?.span == 2 && !TodayTile.time(Date(timeIntervalSince1970: 0)).lowercased().contains("m")
+    }())
     check("fan: one row per item plus the folder, leaning more the higher it goes; it holds the dock open", Fan.size(count: 3).height == 4 * Fan.row + 16 && Fan.lean(0) == 0 && Fan.lean(3) > Fan.lean(2) && StripController.holdsStripOpen(className: "Ledge.FanPanel", titled: false))
     check("bar: obvious commands are done locally, anything unsure goes to Claude", { () -> Bool in
         let apps = ["Notes", "Google Chrome"]

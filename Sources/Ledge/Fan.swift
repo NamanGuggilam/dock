@@ -58,15 +58,17 @@ final class Fan {
         let size = Fan.size(count: shown.count)
         // The column of pictures stands over the tile; names run to its left; the fan leans right as it rises.
         var origin = NSPoint(x: mouse.x - Fan.pictureX - Fan.picture / 2, y: mouse.y + 30)
-        origin.x = min(max(origin.x, screen.visibleFrame.minX + 6), screen.visibleFrame.maxX - size.width - 6)
+        origin.x = max(origin.x, screen.visibleFrame.minX + 6)
         origin.y = min(origin.y, screen.visibleFrame.maxY - size.height - 6)
+        // Near the right edge of the screen there is less room to lean into: lean less, so nothing is cut off.
+        let spread = Fan.spread(room: screen.visibleFrame.maxX - (mouse.x + Fan.picture / 2), count: shown.count)
         let p = FanPanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
         p.level = .popUpMenu
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        p.contentView = FirstClickHostingView(rootView: FanView(folder: folder, files: shown, more: files.count - shown.count, close: { [weak self] in self?.close() }))
+        p.contentView = FirstClickHostingView(rootView: FanView(folder: folder, files: shown, more: files.count - shown.count, close: { [weak self] in self?.close() }, spread: spread))
         p.orderFrontRegardless()
         panel = p
         self.folder = folder
@@ -104,11 +106,18 @@ final class Fan {
     }
 
     static let picture: CGFloat = 52
-    static let width: CGFloat = 420
+    /// Wide enough for the top item at its full lean and tilt (it was cut off at 420).
+    static let width: CGFloat = pictureX + picture + lean(limit) + 40
     /// Where the bottom picture's left edge is inside the panel.
     static let pictureX: CGFloat = 250
 
     static func size(count: Int) -> NSSize { NSSize(width: width, height: CGFloat(count + 1) * row + 16) }
+
+    /// How much of the full lean fits in `room` points to the right of the tile (1 = all of it, 0 = straight up).
+    static func spread(room: CGFloat, count: Int) -> CGFloat {
+        let full = lean(count) + 30
+        return full <= 0 ? 1 : min(1, max(0, (room - 10) / full))
+    }
 
     /// How far right the item `i` rows up from the dock leans: nothing at the bottom, more with each row (a curve).
     static func lean(_ i: Int) -> CGFloat { CGFloat(i * i) * 1.6 }
@@ -121,6 +130,8 @@ struct FanView: View {
     var close: () -> Void
     /// Drawn already open (for saving a picture of it).
     var still = false
+    /// How much of the lean there is room for (see Fan.spread).
+    var spread: CGFloat = 1
     @ObservedObject var thumbs = Thumbs.shared
     @ViewState private var risen = false
     private var shown: Bool { still || risen }
@@ -167,9 +178,9 @@ struct FanView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         // Rises out of the tile: starts stacked at the bottom, then spreads up and leans.
-        .offset(x: shown ? Fan.lean(i) : 0, y: shown ? 0 : CGFloat(i + 1) * Fan.row * 0.9)
+        .offset(x: shown ? Fan.lean(i) * spread : 0, y: shown ? 0 : CGFloat(i + 1) * Fan.row * 0.9)
         .opacity(shown ? 1 : 0)
-        .rotationEffect(.degrees(shown ? Double(i) * 0.5 : 0), anchor: .bottomTrailing)
+        .rotationEffect(.degrees(shown ? Double(i) * 0.5 * Double(spread) : 0), anchor: .bottomTrailing)
     }
 }
 

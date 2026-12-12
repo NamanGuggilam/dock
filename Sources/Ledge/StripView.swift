@@ -315,27 +315,82 @@ struct WeatherTile: View {
         }
         .popTap($open) { city = weather.place }
         .help(weather.temperature == nil ? "Weather: click to set your city" : "\(look.word) in \(weather.place)")
-        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
-            VStack(alignment: .leading, spacing: 10) {
-                if let t = weather.temperature {
-                    HStack(spacing: 10) {
-                        Image(systemName: look.symbol).font(.system(size: 28)).symbolRenderingMode(.hierarchical)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(Int(t.rounded()))\(weather.unit) · \(look.word)").font(.headline)
-                            if let h = weather.high, let l = weather.low { Text("High \(Int(h.rounded()))°, low \(Int(l.rounded()))°").font(.subheadline).foregroundStyle(.secondary) }
-                        }
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { WeatherPanel(city: $city) }
+    }
+}
+
+/// What a weather tile opens: now, today's high and low, and the city to change.
+struct WeatherPanel: View {
+    @Binding var city: String
+    @ObservedObject var weather = Weather.shared
+
+    var body: some View {
+        let look = Weather.look(weather.code)
+        VStack(alignment: .leading, spacing: 10) {
+            if let t = weather.temperature {
+                HStack(spacing: 10) {
+                    Image(systemName: look.symbol).font(.system(size: 28)).symbolRenderingMode(.hierarchical)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(Int(t.rounded()))\(weather.unit) · \(look.word)").font(.headline)
+                        if let h = weather.high, let l = weather.low { Text("High \(Int(h.rounded()))°, low \(Int(l.rounded()))°").font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }
-                Text("City").font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    TextField("Chicago", text: $city).textFieldStyle(.roundedBorder).frame(width: 170).onSubmit { weather.setCity(city) }
-                    Button("Set") { weather.setCity(city) }
-                }
-                if let e = weather.error { Text(e).font(.caption).foregroundStyle(.red) }
-                Text("The city name is sent to Open-Meteo to get its weather. Nothing else leaves your Mac.").font(.caption2).foregroundStyle(.tertiary).frame(width: 230, alignment: .leading)
             }
-            .padding(14)
+            Text("City").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                TextField("Chicago", text: $city).textFieldStyle(.roundedBorder).frame(width: 170).onSubmit { weather.setCity(city) }
+                Button("Set") { weather.setCity(city) }
+            }
+            if let e = weather.error { Text(e).font(.caption).foregroundStyle(.red) }
+            Text("The city name is sent to Open-Meteo to get its weather. Nothing else leaves your Mac.").font(.caption2).foregroundStyle(.tertiary).frame(width: 230, alignment: .leading)
         }
+        .padding(14)
+    }
+}
+
+/// Time, date and weather in one tile, as wide as the Clock and Weather tiles together. On a side dock it is one
+/// square: the time over the temperature.
+struct TodayTile: View {
+    var compact = false
+    @Environment(\.dockEdge) var dockEdge
+    @ObservedObject var clock = Clock.shared
+    @ObservedObject var weather = Weather.shared
+    @ViewState private var open = false
+    @ViewState private var city = ""
+
+    /// Just the digits: the AM / PM mark is left out, as on the Clock tile.
+    static func time(_ date: Date) -> String {
+        date.formatted(.dateTime.hour().minute()).replacingOccurrences(of: "\\s*[AaPp]\\.?[Mm]\\.?", with: "", options: .regularExpression)
+    }
+
+    var body: some View {
+        let look = Weather.look(weather.code)
+        let temp = weather.temperature.map { "\(Int($0.rounded()))°" }
+        TileBox(active: open) {
+            if compact {
+                VStack(spacing: 1) {
+                    Text(TodayTile.time(clock.now)).font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(temp ?? clock.now.formatted(.dateTime.weekday(.abbreviated).day())).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                }
+                .minimumScaleFactor(0.7).lineLimit(1).padding(.horizontal, 3)
+            } else {
+                HStack(spacing: 7) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(TodayTile.time(clock.now)).font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text(clock.now.formatted(.dateTime.weekday(.abbreviated).day())).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                    Rectangle().fill(Color.primary.opacity(0.14)).frame(width: 1, height: 22)
+                    VStack(spacing: 1) {
+                        Image(systemName: temp == nil ? "location.slash" : look.symbol).font(.system(size: 14)).symbolRenderingMode(.hierarchical)
+                        Text(temp ?? "Set city").font(.system(size: temp == nil ? 8.5 : 11, weight: .semibold, design: .rounded))
+                    }
+                }
+                .minimumScaleFactor(0.7).lineLimit(1).padding(.horizontal, 6)
+            }
+        }
+        .popTap($open) { city = weather.place }
+        .help(clock.now.formatted(date: .complete, time: .shortened) + (weather.temperature == nil ? ". Click to set your city for the weather." : ". \(look.word) in \(weather.place)."))
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { WeatherPanel(city: $city) }
     }
 }
 

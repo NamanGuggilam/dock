@@ -122,7 +122,7 @@ struct Dock: Codable, Identifiable, Equatable {
 struct Config: Codable {
     /// 3: several docks, each with its own items and look. 4: the two floating starter docks are gone (owner did not
     /// want them); more docks are added by hand in the Dock Manager.
-    var version = 4
+    var version = 5
     var docks: [Dock] = []
     /// Favourite apps (the Apps button and the launcher show them first).
     var favourites: [String] = []
@@ -181,6 +181,16 @@ extension Color {
 /// Reading saved settings so that anything a newer build added takes its default, and settings from the earlier
 /// single-dock builds become docks.
 enum ConfigCodec {
+    /// A dock with both the Clock and the Weather tile gets the one long tile in place of the first of them
+    /// (version 5). A dock with only one of them is left alone.
+    static func joinClockAndWeather(_ items: [DockItem]) -> [DockItem] {
+        func isWidget(_ item: DockItem, _ id: String) -> Bool { item.kind == .widget && item.value == id }
+        guard let first = items.firstIndex(where: { isWidget($0, "clock") || isWidget($0, "weather") }), items.contains(where: { isWidget($0, "clock") }), items.contains(where: { isWidget($0, "weather") }), !items.contains(where: { isWidget($0, "today") }) else { return items }
+        var out = items
+        out[first] = .widget("today")
+        return out.enumerated().filter { $0.offset == first || !(isWidget($0.element, "clock") || isWidget($0.element, "weather")) }.map { $0.element }
+    }
+
     static func decode(_ data: Data, dockApps: () -> [String] = { [] }) -> Config? {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let version = obj["version"] as? Int ?? 1
@@ -206,6 +216,10 @@ enum ConfigCodec {
             // Version 3 came with a floating Clock dock and a Music dock: remove them.
             c.docks.removeAll { !$0.main && $0.floating && ["Clock", "Music"].contains($0.name) }
             c.version = 4
+        }
+        if (obj["version"] as? Int ?? 3) < 5 {
+            for i in c.docks.indices { c.docks[i].items = ConfigCodec.joinClockAndWeather(c.docks[i].items) }
+            c.version = 5
         }
         return c
     }
@@ -304,7 +318,7 @@ final class Store: ObservableObject {
         guard Zen.shared.on, dock.main else { return dock.items }
         return dock.items.filter { $0.kind == .widget && Store.zenKeep.contains($0.value) }
     }
-    static let zenKeep: Set<String> = ["research", "apps", "open", "minimized", "zen", "clock", "flipClock", "secondsClock", "date", "calculator", "nowPlaying", "note", "stopwatch", "settings"]
+    static let zenKeep: Set<String> = ["research", "apps", "open", "minimized", "zen", "clock", "today", "flipClock", "secondsClock", "date", "calculator", "nowPlaying", "note", "stopwatch", "settings"]
 
     func addItem(_ item: DockItem, to id: UUID) {
         update(id) { d in

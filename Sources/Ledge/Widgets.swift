@@ -43,6 +43,7 @@ enum CoreWidgets {
         WidgetDef("clock", "Clock", "Time", "clock") { _ in ClockTile() },
         WidgetDef("flipClock", "Flip clock", "Time", "clock.badge", span: 2.5) { compact in FlipClockTile(compact: compact) },
         WidgetDef("weather", "Weather", "Weather", "cloud.sun") { _ in WeatherTile() },
+        WidgetDef("today", "Time, date and weather", "Time", "clock.badge.checkmark", span: 2) { compact in TodayTile(compact: compact) },
         WidgetDef("nowPlaying", "Now playing", "Media", "music.note", span: 4.4) { compact in NowPlayingTile(compact: compact) },
         WidgetDef("system", "System bars", "System", "cpu") { _ in SystemTile() },
         WidgetDef("awake", "Keep awake", "System", "cup.and.saucer") { _ in AwakeTile() },
