@@ -502,7 +502,7 @@ struct FileRow: View {
         let url = URL(fileURLWithPath: path)
         let missing = !FileManager.default.fileExists(atPath: path)
         HStack(spacing: 8) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 20, height: 20)
+            Image(nsImage: Thumbs.shared.image(path)).resizable().aspectRatio(contentMode: .fit).frame(width: 26, height: 26)
             Text(FileManager.default.displayName(atPath: path)).lineLimit(1).truncationMode(.middle).font(.system(size: 12)).foregroundStyle(missing ? .secondary : .primary)
             Spacer(minLength: 0)
             if let remove, hover { Button(action: remove) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }.buttonStyle(.plain).help("Take it off the shelf") }
@@ -923,7 +923,10 @@ struct FolderTile: View {
         TileBox(active: open) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.value)).resizable().aspectRatio(contentMode: .fit).padding(5)
         }
-        .popTap($open)
+        // On a dock along the bottom a folder fans out like the Dock's stacks; elsewhere it opens as a grid of pictures.
+        .onTapGesture {
+            if dockEdge == .bottom { Fan.shared.toggle(folder: URL(fileURLWithPath: item.value)) } else if open { open = false } else { open = true }
+        }
         .help(FileManager.default.displayName(atPath: item.value))
         .contextMenu {
             Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.value)) }
@@ -936,7 +939,7 @@ struct FolderTile: View {
             Divider()
             StripMenu()
         }
-        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { FolderList(folder: URL(fileURLWithPath: item.value)) }
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { ThumbGrid(folder: URL(fileURLWithPath: item.value)) }
     }
 }
 

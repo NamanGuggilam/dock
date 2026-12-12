@@ -232,7 +232,7 @@ final class StripController {
 
     static func holdsStripOpen(className: String, titled: Bool) -> Bool {
         if titled { return true }  // the manager window, an open panel
-        return ["Popover", "Menu", "LauncherPanel"].contains { className.contains($0) }
+        return ["Popover", "Menu", "LauncherPanel", "FanPanel"].contains { className.contains($0) }
     }
 
     /// Hidden: show when the pointer touches the screen edge along the dock's span. Shown: stay while the pointer is
