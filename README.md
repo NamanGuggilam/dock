@@ -118,6 +118,18 @@ weather (hourly, conditions, four-day, place), Mail and Notes tiles, sound outpu
 - Mail, Notes, Contacts and the microphone are only asked for after you click that widget.
 - `Ledge --gallery-shot out.png [id,id] [size]` draws the catalogue (or a few widgets) offscreen.
 
+## The `desk` command
+
+`~/.local/bin/desk` (source: `Tools/desk.swift`, built by `build.sh`) is one command for the dock, NotchPad and Lumen,
+for scripts and for an assistant that works the Mac. It uses only the shared files and notices the apps already use.
+
+    desk status                          Zen, the block under way, to-dos left
+    desk zen start [task] [minutes]      desk zen stop
+    desk plan                            desk todo done <n>          desk plan-panel
+    desk task add <words>                desk note add <words>       (NotchPad)
+    desk open <address or words>         (a page or a search, in Lumen)
+    desk launcher | settings | notch [page]
+
 ## Minimised windows
 The Minimised tile lists every minimised window; click one to bring it back. It needs Accessibility permission
 (reading other apps' windows). Which desktop a window is on is not something macOS tells other apps.

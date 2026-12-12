@@ -54,3 +54,7 @@ for i in {1..50}; do pgrep -x Ledge >/dev/null || break; sleep 0.1; done
 rm -rf ~/Applications/Ledge.app
 cp -R "$APP" ~/Applications/Ledge.app
 echo "Installed ~/Applications/Ledge.app"
+
+# The `desk` command (one command for the dock, NotchPad and Lumen): built and checked beside the app.
+mkdir -p "$HOME/.local/bin"
+swiftc -O -o "$HOME/.local/bin/desk" Tools/desk.swift && "$HOME/.local/bin/desk" --self-test >/dev/null && echo "Installed ~/.local/bin/desk"
