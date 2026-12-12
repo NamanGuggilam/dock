@@ -1,4 +1,6 @@
 import AppKit
+import Contacts
+import EventKit
 import SwiftUI
 
 /// Claude in the launcher's bar: ask something in plain words and it answers, and can do things on the Mac for you
@@ -20,6 +22,14 @@ enum Assistant {
         case zen(task: String)
         case zenOff
         case copy(String)
+        // Inside other apps. Things of your own are made directly (an event, a reminder, a note); anything that
+        // goes to another person is only drafted for you to send.
+        case addEvent(title: String, start: Date, minutes: Int)
+        case addReminder(title: String, due: Date?)
+        case newNote(title: String, body: String)
+        case draftEmail(to: String, subject: String, body: String)
+        case draftMessage(to: String, text: String)
+        case media(String)
     }
 
     struct Reply: Equatable {
@@ -45,6 +55,13 @@ enum Assistant {
         {"type":"zen","task":"<what they want to focus on, or empty>"}
         {"type":"zen_off"}
         {"type":"copy","text":"<text to put on the clipboard>"}
+        {"type":"add_event","title":"...","start":"<local time, YYYY-MM-DDTHH:MM>","minutes":<length, default 60>}
+        {"type":"add_reminder","title":"...","due":"<local time YYYY-MM-DDTHH:MM, or omit>"}
+        {"type":"new_note","title":"...","body":"..."}
+        {"type":"draft_email","to":"<email address, or empty>","subject":"...","body":"..."}
+        {"type":"draft_message","to":"<the person's name as the user said it, or a phone number>","text":"..."}
+        {"type":"media","do":"<play|pause|next|previous>"}
+        Emails and messages are only drafted for the person to send; say so. The current local time is \(nowText()).
         Only use an action when the person asked for something to be done. If they asked a question, answer it in "say". If you cannot do what they asked with these actions, say so briefly.
         Installed apps: \(apps.prefix(150).joined(separator: ", "))
         """
@@ -72,11 +89,34 @@ enum Assistant {
             case "zen": actions.append(.zen(task: String(s("task").prefix(100))))
             case "zen_off": actions.append(.zenOff)
             case "copy": if !s("text").isEmpty { actions.append(.copy(String(s("text").prefix(5000)))) }
+            case "add_event":
+                if !s("title").isEmpty, let start = localTime(s("start")) {
+                    let m = a["minutes"] as? Int ?? (a["minutes"] as? Double).map { Int($0) } ?? 60
+                    actions.append(.addEvent(title: String(s("title").prefix(200)), start: start, minutes: min(24 * 60, max(5, m))))
+                }
+            case "add_reminder": if !s("title").isEmpty { actions.append(.addReminder(title: String(s("title").prefix(200)), due: localTime(s("due")))) }
+            case "new_note": if !s("title").isEmpty || !s("body").isEmpty { actions.append(.newNote(title: String(s("title").prefix(200)), body: String(s("body").prefix(5000)))) }
+            case "draft_email": actions.append(.draftEmail(to: String(s("to").prefix(200)), subject: String(s("subject").prefix(300)), body: String(s("body").prefix(5000))))
+            case "draft_message": if !s("to").isEmpty, !s("text").isEmpty { actions.append(.draftMessage(to: String(s("to").prefix(100)), text: String(s("text").prefix(2000)))) }
+            case "media": if ["play", "pause", "next", "previous"].contains(s("do").lowercased()) { actions.append(.media(s("do").lowercased())) }
             default: break
             }
         }
         guard !say.isEmpty || !actions.isEmpty else { return nil }
         return Reply(say: say.isEmpty ? "Done." : say, actions: Array(actions.prefix(6)))
+    }
+
+    /// "2026-12-12T15:00" (seconds optional) read as a time on this Mac's clock.
+    static func localTime(_ text: String, calendar: Calendar = .current) -> Date? {
+        let parts = text.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        guard parts.count >= 5, (1...12).contains(parts[1]), (1...31).contains(parts[2]), (0...23).contains(parts[3]), (0...59).contains(parts[4]) else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4]))
+    }
+
+    static func nowText(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE yyyy-MM-dd'T'HH:mm"
+        return f.string(from: date)
     }
 
     /// System Settings panes by the plain names Claude is given.
@@ -95,48 +135,161 @@ enum Assistant {
         ClaudeTool.run(prompt(question, apps: names), model: "haiku", timeout: 60) { text in done(text.flatMap { parse($0, apps: names) }) }
     }
 
-    /// Carry out one action.
-    static func perform(_ action: Action, apps: [AppEntry]) {
+    /// Carry out one action and say, in a few words, how it went (some need a permission the first time, and say
+    /// so when they do not have it).
+    static func perform(_ action: Action, apps: [AppEntry], report: @escaping (String) -> Void = { _ in }) {
         switch action {
-        case .openApp(let name): if let app = apps.first(where: { $0.name == name }) { openApp(app.path) }
-        case .openURL(let url): if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        case .openApp(let name):
+            if let app = apps.first(where: { $0.name == name }) { openApp(app.path) }
+            report("Opened \(name)")
+        case .openURL(let url):
+            if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+            report("Opened \(URL(string: url)?.host ?? url)")
         case .webSearch(let q):
             var c = URLComponents(string: "https://duckduckgo.com/")!
             c.queryItems = [URLQueryItem(name: "q", value: q)]
             if let u = c.url { NSWorkspace.shared.open(u) }
+            report("Searched the web for \u{201C}\(q)\u{201D}")
         case .findFiles(let q):
-            // Finder's own search window for that name.
-            let script = "tell application \"Finder\" to activate"
-            _ = script
             NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()))
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(q, forType: .string)
+            report("Opened your home folder; \u{201C}\(q)\u{201D} is on the clipboard to search for")
         case .openSettings(let pane):
             if let id = settingsPanes[pane], let u = URL(string: "x-apple.systempreferences:\(id)") { NSWorkspace.shared.open(u) }
-        case .volume(let n): ClaudeTool.osascript("set volume output volume \(n)")
-        case .darkMode(let on): ClaudeTool.osascript("tell application \"System Events\" to tell appearance preferences to set dark mode to \(on)")
-        case .zen(let task): if !Zen.shared.on { Zen.shared.start(task: task, music: false, ask: Store.shared.config.zenAsk) }
-        case .zenOff: if Zen.shared.on { Zen.shared.stop() }
+            report("Opened \(pane.capitalized) settings")
+        case .volume(let n):
+            ClaudeTool.osascript("set volume output volume \(n)")
+            report("Volume set to \(n)%")
+        case .darkMode(let on):
+            ClaudeTool.osascript("tell application \"System Events\" to tell appearance preferences to set dark mode to \(on)")
+            report(on ? "Dark mode on" : "Dark mode off")
+        case .zen(let task):
+            if !Zen.shared.on { Zen.shared.start(task: task, music: false, ask: Store.shared.config.zenAsk) }
+            report(task.isEmpty ? "Zen started" : "Zen started: \(task)")
+        case .zenOff:
+            if Zen.shared.on { Zen.shared.stop() }
+            report("Zen ended")
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            report("Copied to the clipboard")
+        case .addEvent(let title, let start, let minutes): Organizer.addEvent(title: title, start: start, minutes: minutes, report: report)
+        case .addReminder(let title, let due): Organizer.addReminder(title: title, due: due, report: report)
+        case .newNote(let title, let body):
+            // Notes has no other way in: this asks macOS to let Ledge control Notes the first time.
+            ClaudeTool.osascript("tell application \"Notes\" to make new note with properties {name:\(appleScriptString(title.isEmpty ? "Note" : title)), body:\(appleScriptString(noteHTML(title: title, body: body)))}")
+            report("Added a note\(title.isEmpty ? "" : ": \(title)")")
+        case .draftEmail(let to, let subject, let body):
+            if let u = mailto(to: to, subject: subject, body: body) { NSWorkspace.shared.open(u) }
+            report("Drafted an email\(to.isEmpty ? "" : " to \(to)") (not sent: send it from your mail app)")
+        case .draftMessage(let to, let text): Organizer.draftMessage(to: to, text: text, report: report)
+        case .media(let what):
+            switch what {
+            case "next": NowPlaying.shared.next()
+            case "previous": NowPlaying.shared.previous()
+            case "play": if !NowPlaying.shared.isPlaying { NowPlaying.shared.playPause() }
+            default: if NowPlaying.shared.isPlaying { NowPlaying.shared.playPause() }
+            }
+            report(what == "next" ? "Next track" : what == "previous" ? "Previous track" : what == "play" ? "Playing" : "Paused")
         }
     }
 
-    /// What an action does, in a few words (shown under the answer).
-    static func label(_ a: Action) -> String {
-        switch a {
-        case .openApp(let n): return "Opened \(n)"
-        case .openURL(let u): return "Opened \(URL(string: u)?.host ?? u)"
-        case .webSearch(let q): return "Searched the web for \u{201C}\(q)\u{201D}"
-        case .findFiles(let q): return "Opened your home folder; \u{201C}\(q)\u{201D} is on the clipboard to search for"
-        case .openSettings(let p): return "Opened \(p.capitalized) settings"
-        case .volume(let n): return "Volume set to \(n)%"
-        case .darkMode(let on): return on ? "Dark mode on" : "Dark mode off"
-        case .zen(let t): return t.isEmpty ? "Zen started" : "Zen started: \(t)"
-        case .zenOff: return "Zen ended"
-        case .copy: return "Copied to the clipboard"
+    /// A string as an AppleScript literal (quotes and backslashes escaped).
+    static func appleScriptString(_ s: String) -> String {
+        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// A note's body for Notes (it takes HTML): the title as a heading, then each line as its own paragraph.
+    static func noteHTML(title: String, body: String) -> String {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).map { "<div>\(esc(String($0)))</div>" }.joined()
+        return (title.isEmpty ? "" : "<h1>\(esc(title))</h1>") + lines
+    }
+
+    static func mailto(to: String, subject: String, body: String) -> URL? {
+        var c = URLComponents()
+        c.scheme = "mailto"
+        c.path = to
+        c.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
+        return c.url
+    }
+}
+
+/// Acting inside Calendar, Reminders and Messages. Each asks macOS for its permission the first time it is used,
+/// never before.
+enum Organizer {
+    private static let store = EKEventStore()
+
+    static func addEvent(title: String, start: Date, minutes: Int, report: @escaping (String) -> Void) {
+        store.requestFullAccessToEvents { ok, _ in
+            DispatchQueue.main.async {
+                guard ok else { return report("Could not add the event: allow Ledge in System Settings, Privacy & Security, Calendars") }
+                let e = EKEvent(eventStore: store)
+                e.title = title
+                e.startDate = start
+                e.endDate = start.addingTimeInterval(TimeInterval(minutes * 60))
+                e.calendar = store.defaultCalendarForNewEvents
+                do {
+                    try store.save(e, span: .thisEvent)
+                    report("Added to your calendar: \(title), \(start.formatted(date: .abbreviated, time: .shortened))")
+                } catch { report("Could not add the event: \(error.localizedDescription)") }
+            }
         }
+    }
+
+    static func addReminder(title: String, due: Date?, report: @escaping (String) -> Void) {
+        store.requestFullAccessToReminders { ok, _ in
+            DispatchQueue.main.async {
+                guard ok else { return report("Could not add the reminder: allow Ledge in System Settings, Privacy & Security, Reminders") }
+                let r = EKReminder(eventStore: store)
+                r.title = title
+                r.calendar = store.defaultCalendarForNewReminders()
+                if let due {
+                    r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
+                    r.addAlarm(EKAlarm(absoluteDate: due))
+                }
+                do {
+                    try store.save(r, commit: true)
+                    report("Reminder added: \(title)\(due.map { ", \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")")
+                } catch { report("Could not add the reminder: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    /// Open Messages with the text ready for the person; you press Return to send. A name is looked up in your
+    /// contacts (their mobile number first); a phone number or address is used as it is.
+    static func draftMessage(to: String, text: String, report: @escaping (String) -> Void) {
+        func open(_ address: String, shown: String) {
+            var c = URLComponents()
+            c.scheme = "sms"
+            c.path = address
+            c.queryItems = [URLQueryItem(name: "body", value: text)]
+            if let u = c.url { NSWorkspace.shared.open(u) }
+            report("Message to \(shown) is ready in Messages (not sent: press Return there to send)")
+        }
+        if isAddress(to) { return open(to, shown: to) }
+        let contacts = CNContactStore()
+        contacts.requestAccess(for: .contacts) { ok, _ in
+            DispatchQueue.main.async {
+                guard ok else { return report("Could not find \(to): allow Ledge in System Settings, Privacy & Security, Contacts (or give a phone number)") }
+                let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactPhoneNumbersKey, CNContactEmailAddressesKey] as [CNKeyDescriptor]
+                let found = (try? contacts.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: to), keysToFetch: keys)) ?? []
+                guard let person = found.first else { return report("No contact named \(to) was found") }
+                if found.count > 1 { report("\(found.count) contacts match \(to); used \(person.givenName) \(person.familyName)") }
+                let mobile = person.phoneNumbers.first { ($0.label ?? "").lowercased().contains("mobile") || ($0.label ?? "").lowercased().contains("iphone") } ?? person.phoneNumbers.first
+                guard let address = mobile?.value.stringValue ?? (person.emailAddresses.first?.value as String?) else { return report("\(person.givenName) has no phone number or email in your contacts") }
+                open(address.filter { !$0.isWhitespace }, shown: "\(person.givenName) \(person.familyName)".trimmingCharacters(in: .whitespaces))
+            }
+        }
+    }
+
+    /// A phone number or an email address (so no contact lookup is needed).
+    static func isAddress(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.contains("@") && t.contains(".") && !t.contains(" ") { return true }
+        let digits = t.filter(\.isNumber).count
+        return digits >= 7 && t.allSatisfy { $0.isNumber || "+-() .".contains($0) }
     }
 }
 
@@ -222,6 +375,11 @@ enum LocalCommands {
             if rest == "off" || rest == "stop" || rest == "end" { return reply("Zen ended.", .zenOff) }
             if rest.isEmpty || rest == "on" { return reply("Zen started.", .zen(task: "")) }
             return reply("Zen started: \(rest).", .zen(task: String(query.trimmingCharacters(in: .whitespaces).dropFirst(4))))
+        case "play", "pause", "next", "previous", "skip":
+            if rest.isEmpty || rest == "track" || rest == "song" || rest == "music" {
+                let what = first == "skip" ? "next" : first
+                return reply(what == "next" ? "Next track." : what == "previous" ? "Previous track." : what == "play" ? "Playing." : "Paused.", .media(what))
+            }
         case "search", "google":
             if !rest.isEmpty { return reply("Searching the web.", .webSearch(String(query.trimmingCharacters(in: .whitespaces).dropFirst(first.count + 1)))) }
         default: break

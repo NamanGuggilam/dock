@@ -130,7 +130,7 @@ final class LauncherModel: ObservableObject {
     @Published var query = "" {
         didSet {
             selection = 0
-            if query != oldValue { reply = nil; replyFailed = false }
+            if query != oldValue { reply = nil; replyFailed = false; outcomes = [] }
         }
     }
     @Published var selection = 0
@@ -139,6 +139,8 @@ final class LauncherModel: ObservableObject {
     @Published var asking = false
     @Published var reply: Assistant.Reply?
     @Published var replyFailed = false
+    /// How each thing Claude (or the bar itself) did went, in order.
+    @Published var outcomes: [String] = []
     /// Research mode: the folder Claude will work in (nil until chosen: the first research folder).
     @Published var researchFolder: String?
     @Published private(set) var apps: [AppEntry] = []
@@ -188,7 +190,8 @@ final class LauncherModel: ObservableObject {
         if let local = LocalCommands.parse(question, apps: apps.map(\.name)) {
             reply = local
             replyFailed = false
-            for a in local.actions { Assistant.perform(a, apps: apps) }
+            outcomes = []
+            for a in local.actions { Assistant.perform(a, apps: apps) { [weak self] line in self?.outcomes.append(line) } }
             return
         }
         asking = true
@@ -200,7 +203,8 @@ final class LauncherModel: ObservableObject {
             self.asking = false
             self.reply = r
             self.replyFailed = r == nil
-            for a in r?.actions ?? [] { Assistant.perform(a, apps: apps) }
+            self.outcomes = []
+            for a in r?.actions ?? [] { Assistant.perform(a, apps: apps) { [weak self] line in self?.outcomes.append(line) } }
         }
     }
 
@@ -387,8 +391,8 @@ struct LauncherView: View {
                     if model.replyFailed { Text("Claude did not answer. Check that the claude tool is signed in, then try again.").foregroundStyle(.secondary) }
                     if let r = model.reply {
                         Text(r.say).font(.system(size: 15)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        ForEach(Array(r.actions.enumerated()), id: \.offset) { _, a in
-                            Label(Assistant.label(a), systemImage: "checkmark.circle").font(.system(size: 12)).foregroundStyle(.secondary)
+                        ForEach(Array(model.outcomes.enumerated()), id: \.offset) { _, line in
+                            Label(line, systemImage: line.hasPrefix("Could not") || line.hasPrefix("No contact") ? "exclamationmark.triangle" : "checkmark.circle").font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

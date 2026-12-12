@@ -26,10 +26,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>Ledge shows your next events on the dock. Nothing leaves your Mac.</string>
-  <key>NSCalendarsUsageDescription</key><string>Ledge shows your next events on the dock. Nothing leaves your Mac.</string>
-  <key>NSRemindersFullAccessUsageDescription</key><string>Ledge shows your reminders on the dock and lets you tick them off. Nothing leaves your Mac.</string>
-  <key>NSRemindersUsageDescription</key><string>Ledge shows your reminders on the dock and lets you tick them off. Nothing leaves your Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Ledge shows your next events on the dock and adds events you ask for. Nothing leaves your Mac.</string>
+  <key>NSCalendarsUsageDescription</key><string>Ledge shows your next events on the dock and adds events you ask for. Nothing leaves your Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Ledge shows your reminders on the dock, ticks them off and adds ones you ask for. Nothing leaves your Mac.</string>
+  <key>NSContactsUsageDescription</key><string>Ledge looks up a person's number when you ask it to draft a message to them. Nothing leaves your Mac.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Ledge does what you ask in other apps: adds a note, switches dark mode.</string>
+  <key>NSRemindersUsageDescription</key><string>Ledge shows your reminders on the dock, ticks them off and adds ones you ask for. Nothing leaves your Mac.</string>
 </dict></plist>
 PLIST
 

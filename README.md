@@ -38,6 +38,12 @@ on this Mac with your account; what you type and your app names are sent. Obviou
 "dark mode", "zen ACT prep", "settings wifi", "search …") are done by Ledge itself with no round trip; other questions go
 to the fastest model.
 
+### Inside other apps
+The bar can also add a calendar event or a reminder (EventKit), make a note in Notes, play / pause / skip what is
+playing, and draft an email or a message. Things of your own are made directly; anything that goes to another person is
+only drafted (the mail compose window, or Messages with the text ready), and you send it. Each permission (Calendars,
+Reminders, Contacts for looking up a name's number, Automation for Notes) is asked for the first time it is needed.
+
 ## Research mode
 In the launcher type `research` and what you want looked into, pick the folder, press Return. Claude runs in the
 background in that research folder (so its notes and Claude's memory of it apply) with read-only tools and web search;
