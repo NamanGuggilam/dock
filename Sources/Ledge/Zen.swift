@@ -302,6 +302,7 @@ enum Remote {
         let center = DistributedNotificationCenter.default()
         center.publisher(for: .init("com.naman.ledge.launcher")).receive(on: RunLoop.main).sink { _ in Launcher.shared.open() }.store(in: &bag)
         center.publisher(for: .init("com.naman.ledge.settings")).receive(on: RunLoop.main).sink { _ in SettingsWindow.shared.show() }.store(in: &bag)
+        center.publisher(for: .init("com.naman.ledge.plan")).receive(on: RunLoop.main).sink { _ in PlanWindow.shared.show() }.store(in: &bag)
     }
 }
 
