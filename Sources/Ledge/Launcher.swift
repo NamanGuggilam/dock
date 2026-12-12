@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The launcher: every app on the Mac as a full-screen grid over blurred glass (what Launchpad was). Type to
 /// search (initials work: "gc" finds Google Chrome; sums are answered), arrows and Return to open, Esc to close.
-/// Opened from the Apps button, or with Option-Space from anywhere.
+/// Opened from the Apps button, or with Option-Space from anywhere. (Command-Space is the Claude bar: Bar.swift.)
 
 struct AppEntry: Identifiable, Equatable {
     let path: String
@@ -232,6 +232,7 @@ final class Launcher {
 
     func open() {
         guard let screen = NSScreen.main else { return }
+        Bar.shared.close()
         if panel == nil {
             let p = LauncherPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isOpaque = false
@@ -309,13 +310,17 @@ final class Launcher {
     private var commandKey: EventHotKeyRef?
     private var handlerInstalled = false
 
-    /// Option-Space from anywhere, and Command-Space when asked (Carbon hot keys: no permission needed).
+    /// Option-Space opens this grid from anywhere; Command-Space, when asked, opens the Claude bar (Carbon hot
+    /// keys: no permission needed).
     func registerHotKeys(commandSpace: Bool) {
         if !handlerInstalled {
             handlerInstalled = true
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                DispatchQueue.main.async { Launcher.shared.toggle() }
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var key = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
+                let bar = key.id == 2
+                DispatchQueue.main.async { if bar { Bar.shared.toggle() } else { Launcher.shared.toggle() } }
                 return noErr
             }, 1, &spec, nil, nil)
             RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: OSType(0x4C444745), id: 1), GetApplicationEventTarget(), 0, &hotKey)  // 'LDGE'

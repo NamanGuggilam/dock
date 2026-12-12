@@ -28,8 +28,21 @@ thickness, corner), Position and Behaviour. The widget catalogue is in `Sources/
 per widget, wide on a horizontal dock and compact on a vertical one. `LEDGE_GALLERY=1` opens a window showing all of
 them; `LEDGE_GALLERY_SHOT=<file>` saves that as a picture.
 
+## Claude bar (Command-Space)
+One floating glass field, where Spotlight and Siri are on macOS 27. Type to find an app, a file or an action, or ask
+Claude in plain words; the answer appears under the field and the next thing you type is a follow-up (Esc ends it).
+Drag it anywhere and it reopens there.
+
+- Command-1 Apps, Command-2 Files, Command-3 Actions (built-in ones and your Shortcuts), Command-4 Clipboard
+  (Return pastes into the app in front). The same key again, Backspace in an empty field, or Esc leaves the mode.
+- Return does the selected row; Shift-Return always asks Claude; Command-Return shows an app or file in Finder;
+  Up Arrow in an empty field brings back what you asked before.
+- Google: questions about your mail, calendar or Drive go to the Gmail, Google Calendar and Google Drive connectors
+  of your Claude account. Claude can read, search and save a Gmail draft. It is not given the tools that send,
+  delete, label, share or change anything. Google Keep has no connector: the bar can only open it.
+
 ## Launcher
-Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, Command-Space or Option-Space. Type
+Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, or Option-Space. Type
 to search (initials work: "gc" finds Google Chrome), type a sum to get its answer, arrows and Return to open, Esc to
 close. The bar is also Claude: type a question or what you want done ("turn the volume down and open Notes") and press
 Return (Shift-Return always asks). Claude answers and Ledge carries out a fixed set of actions (open an app, a site or
@@ -45,7 +58,7 @@ only drafted (the mail compose window, or Messages with the text ready), and you
 Reminders, Contacts for looking up a name's number, Automation for Notes) is asked for the first time it is needed.
 
 ## Research mode
-In the launcher type `research` and what you want looked into, pick the folder, press Return. Claude runs in the
+In the Claude bar (or the launcher) type `research` and what you want looked into, pick the folder, press Return. Claude runs in the
 background in that research folder (so its notes and Claude's memory of it apply) with read-only tools and web search;
 it cannot change files or run commands. The answer is saved as Markdown in `~/Documents/Ledge Research/` and listed on
 the Research tile, which pulses while a job runs and plays a sound when one finishes. Folders are set in the Dock

@@ -645,7 +645,7 @@ struct AppsTile: View {
                     open = false
                     Launcher.shared.open()
                 } label: { Label("All Apps", systemImage: "square.grid.3x3").frame(maxWidth: .infinity) }
-                    .controlSize(.large).help("Every app, full screen (Command-Space or Option-Space from anywhere)")
+                    .controlSize(.large).help("Every app, full screen (Option-Space from anywhere)")
             }
             .padding(14).environmentObject(store)
         }

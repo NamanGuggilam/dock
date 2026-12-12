@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if store.config.commandSpace { SpotlightKey.take() }
         Launcher.shared.registerHotKeys(commandSpace: store.config.commandSpace)
         if env["LEDGE_LAUNCHER"] != nil { Launcher.shared.open() }
+        if env["LEDGE_BAR"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Bar.shared.open(mode: BarMode(rawValue: Int(env["LEDGE_BAR_MODE"] ?? "") ?? 0) ?? .all) } }
+        if let shot = env["LEDGE_BAR_SHOT"] { Bar.shared.save(to: shot, query: env["LEDGE_BAR_QUERY"] ?? "", mode: BarMode(rawValue: Int(env["LEDGE_BAR_MODE"] ?? "") ?? 0) ?? .all, answer: env["LEDGE_BAR_ANSWER"]) }
         if let shot = env["LEDGE_FAN_SHOT"] { Fan.shared.save(folder: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], to: shot) }
         if let f = env["LEDGE_FAN"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Fan.shared.toggle(folder: URL(fileURLWithPath: f)) } }
         if env["LEDGE_GALLERY"] != nil { WidgetGallery.shared.show() }

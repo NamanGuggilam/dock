@@ -73,6 +73,37 @@ if args.contains("--self-test") {
             && Assistant.parse("{\"say\":\"42\"}", apps: apps) == Assistant.Reply(say: "42", actions: []) && Assistant.parse("no json", apps: apps) == nil && Assistant.parse("{}", apps: apps) == nil
     }())
     check("assistant: Return asks Claude for questions and phrases, opens apps for names and works out sums", LauncherModel.isQuestion("what is the capital of France", matches: 0) && LauncherModel.isQuestion("turn on dark mode", matches: 2) && LauncherModel.isQuestion("notes?", matches: 1) && LauncherModel.isQuestion("zzzz", matches: 0) && !LauncherModel.isQuestion("notes", matches: 1) && !LauncherModel.isQuestion("google chrome", matches: 1) && !LauncherModel.isQuestion("24*18", matches: 0) && !LauncherModel.isQuestion("a", matches: 0))
+    check("bar: Command-1 to Command-4 are Apps, Files, Actions and Clipboard", BarMode.forDigit(1) == .apps && BarMode.forDigit(2) == .files && BarMode.forDigit(3) == .actions && BarMode.forDigit(4) == .clipboard && BarMode.forDigit(5) == nil && BarMode.forDigit(0) == nil && Bar.digit(0x12) == 1 && Bar.digit(0x15) == 4 && Bar.digit(0x31) == nil)
+    check("bar: a name lists the app first and asking last; a request puts asking first; a sum is just its answer", { () -> Bool in
+        let apps = [AppEntry(path: "/Applications/Notes.app", name: "Notes", kind: "Productivity"), AppEntry(path: "/Applications/Lumen.app", name: "Lumen", kind: "Other")]
+        func rows(_ q: String, _ m: BarMode = .all, files: [String] = [], clips: [String] = [], canAsk: Bool = true) -> [String] {
+            BarModel.compose(query: q, mode: m, apps: apps, mostUsed: ["/Applications/Lumen.app"], actions: BarActions.builtIn, files: files, recent: ["/Users/x/Downloads/a.pdf"], clips: clips, canAsk: canAsk).map(\.id)
+        }
+        return rows("") == [] && rows("lumen", files: ["/Users/x/lumen.txt"]) == ["app:/Applications/Lumen.app", "file:/Users/x/lumen.txt", "ask"]
+            && rows("what is the ISCO of a Kerr black hole").first == "ask" && rows("24*18") == ["sum"] && rows("volume 30").first == "local"
+            && rows("research the ER=EPR traversability literature").first == "research" && !rows("lumen", canAsk: false).contains("ask")
+            && rows("", .apps) == ["app:/Applications/Lumen.app", "app:/Applications/Notes.app"] && rows("", .files) == ["file:/Users/x/Downloads/a.pdf"]
+            && rows("b", .clipboard, clips: ["abc", "xyz"]) == ["clip:0"] && rows("zen", .actions).prefix(2) == ["action:zen", "action:zenoff"]
+    }())
+    check("bar actions: found by the start of any word, title matches first; nothing typed lists them all", BarActions.search("dark", in: BarActions.builtIn).first?.id == "dark" && BarActions.search("gmail", in: BarActions.builtIn).first?.id == "gmail" && BarActions.search("gmail", in: BarActions.builtIn).contains { $0.id == "inbox" } && BarActions.search("wi fi", in: BarActions.builtIn).first?.id == "settings-wifi" && BarActions.search("zzzz", in: BarActions.builtIn).isEmpty && BarActions.search("", in: BarActions.builtIn).count == BarActions.builtIn.count && Set(BarActions.builtIn.map(\.id)).count == BarActions.builtIn.count)
+    check("bar files: only your own files, best name match first then newest", { () -> Bool in
+        let home = "/Users/x"
+        let dates = ["/Users/x/a/kerr.pdf": 1.0, "/Users/x/b/kerr notes.txt": 5.0, "/Users/x/c/my kerr.txt": 9.0, "/Users/x/d/unkerred.txt": 99.0]
+        let ranked = FileSearch.rank(Array(dates.keys), query: "kerr", limit: 3) { Date(timeIntervalSince1970: dates[$0] ?? 0) }
+        return ranked == ["/Users/x/b/kerr notes.txt", "/Users/x/a/kerr.pdf", "/Users/x/c/my kerr.txt"] && FileSearch.keep("/Users/x/Documents/a.txt", home: home) && !FileSearch.keep("/Users/x/Library/Caches/a.txt", home: home) && !FileSearch.keep("/Users/x/p/.git/config", home: home) && !FileSearch.keep("/Users/x/p/node_modules/a/b.js", home: home) && !FileSearch.keep("/Users/x/Applications/A.app/Contents/Info.plist", home: home) && !FileSearch.keep("/Users/other/a.txt", home: home)
+    }())
+    check("bar: it opens where it was dragged while that is on a screen, otherwise centred near the top", { () -> Bool in
+        let main = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let centred = NSPoint(x: main.midX - Bar.width / 2, y: main.maxY - main.height * 0.24)
+        return Bar.topLeft(saved: nil, screens: [main], main: main) == centred && Bar.topLeft(saved: [100, 700], screens: [main], main: main) == NSPoint(x: 100, y: 700) && Bar.topLeft(saved: [5000, 700], screens: [main], main: main) == centred && Bar.topLeft(saved: [100], screens: [main], main: main) == centred
+    }())
+    check("google: mail, Drive and calendar questions go to the Google account; everything else does not", Google.looksLike("what's new in my inbox?") && Google.looksLike("any unread email from Dr. Kim") && Google.looksLike("find the ISCO draft in my drive") && Google.looksLike("what is on my calendar tomorrow") && !Google.looksLike("open notes") && !Google.looksLike("what is the capital of France") && !Google.looksLike("draft an email to kim@example.com about the meeting") && !Google.looksLike("driver update"))
+    check("google: Claude can read and draft, and is not given anything that sends, deletes or changes", Google.tools.count == 17 && Google.tools.allSatisfy { $0.hasPrefix("mcp__claude_ai_G") } && !Google.tools.contains { t in ["send", "trash", "delete", "label_", "share", "update_file", "create_event", "update_event", "respond", "forward", "reply", "spam", "create_file", "copy_file"].contains { t.contains($0) } })
+    check("google: the quick model can hand a request over, and a follow-up carries the earlier turns", { () -> Bool in
+        let r = Assistant.parse("{\"say\":\"Checking.\",\"actions\":[{\"type\":\"google\",\"task\":\"List today's unread email\"}]}", apps: [])
+        let h = [Assistant.Turn(asked: "what is on my calendar today", answered: "Physics at 4.")]
+        return r?.actions == [.google("List today's unread email")] && Assistant.historyText([]) == "" && Assistant.prompt("and tomorrow?", apps: [], history: h).contains("Physics at 4.") && Google.prompt("and tomorrow?", history: h).contains("what is on my calendar today")
+    }())
     check("fan: one row per item plus the folder, leaning more the higher it goes; it holds the dock open", Fan.size(count: 3).height == 4 * Fan.row + 16 && Fan.lean(0) == 0 && Fan.lean(3) > Fan.lean(2) && StripController.holdsStripOpen(className: "Ledge.FanPanel", titled: false))
     check("bar: obvious commands are done locally, anything unsure goes to Claude", { () -> Bool in
         let apps = ["Notes", "Google Chrome"]
@@ -164,6 +195,15 @@ if let i = args.firstIndex(of: "--ask"), args.indices.contains(i + 1) {
     Assistant.ask(args[i + 1], apps: AppCatalog.scan()) { reply in
         print(reply.map { "say: \($0.say)\nactions: \($0.actions)" } ?? "no reply")
         exit(reply == nil ? 1 : 0)
+    }
+    RunLoop.main.run()
+}
+
+// `Ledge --google "<request>"`: hand a request to your Google account as the bar would and print the answer.
+if let i = args.firstIndex(of: "--google"), args.indices.contains(i + 1) {
+    Google.run(args[i + 1]) { answer in
+        print(answer ?? "no answer")
+        exit(answer == nil ? 1 : 0)
     }
     RunLoop.main.run()
 }
