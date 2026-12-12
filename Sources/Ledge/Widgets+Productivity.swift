@@ -7,11 +7,12 @@ import SwiftUI
 /// UserDefaults under "prod." keys. Nothing here uses the network.
 enum ProductivityWidgets {
     static let defs: [WidgetDef] = [
-        WidgetDef("note", "Note", "Productivity", "note.text", span: 4) { compact in NoteTile(compact: compact) },
+        WidgetDef("note", "Note", "Productivity", "note.text", span: 3.7) { compact in NoteTile(compact: compact) },
         WidgetDef("todo", "To-do list", "Productivity", "checklist", span: 4) { compact in TodoTile(compact: compact) },
-        WidgetDef("nextEvent", "Next event", "Productivity", "calendar", span: 4) { compact in NextEventTile(compact: compact) },
-        WidgetDef("agenda", "Agenda", "Productivity", "calendar.day.timeline.left", span: 4.4) { compact in AgendaTile(compact: compact) },
-        WidgetDef("reminders", "Reminders", "Productivity", "list.bullet.circle", span: 4) { compact in RemindersTile(compact: compact) },
+        WidgetDef("nextEvent", "Next event", "Productivity", "calendar", span: 3.6) { compact in NextEventTile(compact: compact) },
+        WidgetDef("agenda", "Agenda", "Productivity", "calendar.day.timeline.left", span: 3.6) { compact in AgendaTile(compact: compact) },
+        WidgetDef("dateEvents", "Date with next events", "Time", "calendar.badge.clock", span: 3.6) { compact in DateEventsTile(compact: compact) },
+        WidgetDef("reminders", "Reminders", "Productivity", "list.bullet.circle", span: 3.2) { compact in RemindersTile(compact: compact) },
         WidgetDef("water", "Drink water", "Productivity", "drop.fill", span: 2) { compact in WaterTile(compact: compact) },
         WidgetDef("countdown", "Countdown to a date", "Productivity", "hourglass", span: 2.4) { compact in CountdownTile(compact: compact) },
     ]
@@ -143,6 +144,18 @@ enum EventLogic {
         return f.string(from: d)
     }
 
+    /// "10:30 – 11:15" with an en dash, as in the reference.
+    static func range(_ e: EventInfo, calendar: Calendar) -> String { "\(time(e.start, calendar: calendar)) – \(time(e.end, calendar: calendar))" }
+
+    /// "8m", "2h", "2h 5m" to go until `start`; "now" once under way; nil when it is not today.
+    static func togo(_ e: EventInfo, now: Date, calendar: Calendar) -> String? {
+        if e.start <= now { return "now" }
+        guard calendar.isDate(e.start, inSameDayAs: now) else { return nil }
+        let m = Int((e.start.timeIntervalSince(now) / 60).rounded(.up))
+        if m < 60 { return "\(max(1, m))m" }
+        return m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m"
+    }
+
     static func relative(minutes: Int) -> String {
         if minutes < 60 { return "in \(max(1, minutes)) min" }
         let h = minutes / 60, m = minutes % 60
@@ -173,15 +186,16 @@ enum EventLogic {
     /// in the design count, so an ordinary link in the notes does not get a video button.
     static func meetingLink(url: URL?, location: String, notes: String) -> URL? {
         func isMeeting(_ u: URL) -> Bool {
+            if let scheme = u.scheme?.lowercased(), ["facetime", "zoommtg", "zoomus", "msteams"].contains(scheme) { return true }
             guard let host = u.host?.lowercased() else { return false }
-            return ["zoom.us", "meet.google.com", "teams.microsoft.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+            return ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "facetime.apple.com"].contains { host == $0 || host.hasSuffix("." + $0) }
         }
         if let url, isMeeting(url) { return url }
         for text in [location, notes] {
             for word in text.split(whereSeparator: { $0.isWhitespace || $0 == "<" || $0 == ">" || $0 == "\"" }) {
                 var s = String(word)
                 while let last = s.last, ".,;)".contains(last) { s.removeLast() }
-                if s.lowercased().hasPrefix("http"), let u = URL(string: s), isMeeting(u) { return u }
+                if ["http", "facetime", "zoommtg", "msteams"].contains(where: { s.lowercased().hasPrefix($0) }), let u = URL(string: s), isMeeting(u) { return u }
             }
         }
         return nil
@@ -195,6 +209,9 @@ struct ReminderInfo: Identifiable, Equatable {
     let due: Date?
     /// False when the reminder has a day but no time.
     let hasTime: Bool
+    /// The colour of the reminder's list, and whether it is marked high priority (the "!").
+    var colour: NSColor? = nil
+    var urgent = false
 }
 
 enum ReminderBucket: Int { case overdue = 0, today, later, undated }
@@ -378,7 +395,8 @@ final class ProdCalendar: ObservableObject {
                 let cal = Calendar.current
                 let list: [ReminderInfo] = (found ?? []).map { r in
                     let comps = r.dueDateComponents
-                    return ReminderInfo(id: r.calendarItemIdentifier, title: r.title ?? "Reminder", due: comps.flatMap { cal.date(from: $0) }, hasTime: comps?.hour != nil)
+                    return ReminderInfo(id: r.calendarItemIdentifier, title: r.title ?? "Reminder", due: comps.flatMap { cal.date(from: $0) }, hasTime: comps?.hour != nil,
+                                        colour: r.calendar?.color, urgent: (1...4).contains(r.priority))
                 }
                 DispatchQueue.main.async { self?.reminders = list }
             }
@@ -422,7 +440,8 @@ struct AccessPrompt: View {
 /// Small coloured dot for a calendar.
 private struct CalDot: View {
     let colour: NSColor?
-    var body: some View { Circle().fill(colour.map { Color(nsColor: $0) } ?? Color.accentColor).frame(width: 7, height: 7) }
+    var size: CGFloat = 7
+    var body: some View { Circle().fill(colour.map { Color(nsColor: $0) } ?? Color.accentColor).frame(width: size, height: size) }
 }
 
 /// A round checkbox that is ticked or not.
@@ -463,26 +482,7 @@ struct NoteTile: View {
 
     var body: some View {
         TileBox(active: open) {
-            if compact {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "note.text").font(.system(size: 18)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if !lines.isEmpty { Circle().fill(Color.accentColor).frame(width: 7, height: 7).padding(7) }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "note.text").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 24)
-                    VStack(alignment: .leading, spacing: 1) {
-                        if let first = lines.first {
-                            Text(first).font(.system(size: 12, weight: .bold)).lineLimit(1)
-                            if lines.count > 1 { Text(lines.dropFirst().prefix(2).joined(separator: "\n")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
-                        } else {
-                            Text("Click to write a note").font(.system(size: 12)).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 10)
-            }
+            NoteFace(compact: compact, title: lines.first, body1: lines.dropFirst().prefix(2).joined(separator: "\n"), hint: "Click to write a note") { open = true }
         }
         .popTap($open)
         .help(lines.isEmpty ? "Click to write a note" : "Your note. Click to edit it")
@@ -613,35 +613,37 @@ struct NextEventTile: View {
         let upcoming = EventLogic.upcoming(cal.events, now: clock.now)
         let next = upcoming.first
         TileBox(active: open) {
-            if cal.eventAccess != .granted {
-                if compact { CountTile(symbol: "calendar", text: "Allow…") } else {
-                    HStack(spacing: 8) {
-                        Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 24)
-                        AccessPrompt(access: cal.eventAccess, what: "Calendar", allow: { cal.requestEvents() }, pane: "Privacy_Calendars")
-                        Spacer(minLength: 0)
+            Scaled { u in
+                if compact {
+                    VStack(spacing: 2 * u) {
+                        AppIcon.view(AppIcon.calendar, 52 * u)
+                        Text(cal.eventAccess != .granted ? "Allow…" : next.map { $0.start <= clock.now ? "now" : EventLogic.time($0.start, calendar: calendar) } ?? "None")
+                            .font(RefStyle.title(15, u)).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .padding(.horizontal, 10)
-                }
-            } else if compact {
-                CountTile(symbol: "calendar", text: next.map { $0.start <= clock.now ? "now" : EventLogic.time($0.start, calendar: calendar) } ?? "None")
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 24)
-                    if let next {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(next.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                            Text(EventLogic.summary(next, now: clock.now, calendar: calendar)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(spacing: 14 * u) {
+                        AppIcon.view(AppIcon.calendar, 62 * u)
+                        if cal.eventAccess != .granted {
+                            AccessPrompt(access: cal.eventAccess, what: "Calendar", allow: { cal.requestEvents() }, pane: "Privacy_Calendars")
+                            Spacer(minLength: 0)
+                        } else if let next {
+                            VStack(alignment: .leading, spacing: 3 * u) {
+                                Text(next.title).font(RefStyle.title(19, u)).lineLimit(1)
+                                Text(EventLogic.range(next, calendar: calendar) + (EventLogic.togo(next, now: clock.now, calendar: calendar).map { "  " + $0 } ?? ""))
+                                    .font(RefStyle.caption(15, u)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if let link = EventLogic.meetingLink(url: next.url, location: next.location, notes: next.notes) {
+                                RoundButton(symbol: "video.fill", diameter: 48 * u, glyph: 20 * u, fill: Color(red: 0.04, green: 0.45, blue: 0.95), foreground: .white) { NSWorkspace.shared.open(link) }
+                                    .help("Join the video call")
+                            }
+                        } else {
+                            Text("Nothing more today or tomorrow").font(RefStyle.title(16, u)).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if let link = EventLogic.meetingLink(url: next.url, location: next.location, notes: next.notes) {
-                            Button { NSWorkspace.shared.open(link) } label: { Image(systemName: "video.fill").font(.system(size: 12)) }
-                                .buttonStyle(.plain).help("Join the video call")
-                        }
-                    } else {
-                        Text("Nothing more today or tomorrow").font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.horizontal, 22 * u)
                 }
-                .padding(.horizontal, 10)
             }
         }
         .popTap($open)
@@ -707,43 +709,102 @@ struct AgendaTile: View {
         let calendar = Calendar.current
         let left = EventLogic.leftToday(EventLogic.upcoming(cal.events, now: clock.now), now: clock.now, calendar: calendar)
         TileBox(active: open) {
-            if compact {
-                CountTile(symbol: "calendar.day.timeline.left", text: cal.eventAccess == .granted ? "\(left.count)" : "Allow…")
-            } else {
-                HStack(spacing: 9) {
-                    VStack(spacing: 0) {
-                        Text(clock.now.formatted(.dateTime.day())).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
-                        Text(clock.now.formatted(.dateTime.month(.abbreviated)).uppercased()).font(.system(size: 9, weight: .semibold)).foregroundStyle(.red)
+            Scaled { u in
+                if compact {
+                    VStack(spacing: 2 * u) {
+                        AppIcon.view(AppIcon.calendar, 52 * u)
+                        Text(cal.eventAccess == .granted ? "\(left.count)" : "Allow…").font(RefStyle.numeral(18, u)).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .frame(width: 38).padding(.vertical, 6)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    if cal.eventAccess != .granted {
-                        AccessPrompt(access: cal.eventAccess, what: "Calendar", allow: { cal.requestEvents() }, pane: "Privacy_Calendars")
-                        Spacer(minLength: 0)
-                    } else if left.isEmpty {
-                        Text("Nothing more today").font(.system(size: 12)).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    } else {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(Array(left.prefix(2))) { e in
-                                HStack(spacing: 5) {
-                                    CalDot(colour: e.colour)
-                                    Text(EventLogic.time(e.start, calendar: calendar)).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                                    Text(e.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(spacing: 14 * u) {
+                        AppIcon.view(AppIcon.calendar, 62 * u)
+                        if cal.eventAccess != .granted {
+                            AccessPrompt(access: cal.eventAccess, what: "Calendar", allow: { cal.requestEvents() }, pane: "Privacy_Calendars")
+                            Spacer(minLength: 0)
+                        } else {
+                            VStack(alignment: .leading, spacing: 4 * u) {
+                                Text("Today").font(RefStyle.caption(17, u)).foregroundStyle(.secondary)
+                                if left.isEmpty {
+                                    Text("Nothing more today").font(RefStyle.title(16, u))
+                                }
+                                ForEach(Array(left.prefix(2))) { e in
+                                    HStack(spacing: 8 * u) {
+                                        CalDot(colour: e.colour, size: 8 * u)
+                                        Text(e.title).font(.system(size: RefStyle.size(17.5, u), weight: .medium)).lineLimit(1)
+                                        Spacer(minLength: 6 * u)
+                                        Text(EventLogic.time(e.start, calendar: calendar)).font(RefStyle.caption(16, u)).monospacedDigit().foregroundStyle(.secondary)
+                                    }
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if left.count > 2 { Text("+\(left.count - 2)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary) }
                     }
+                    .padding(.horizontal, 22 * u)
                 }
-                .padding(.horizontal, 8)
             }
         }
         .popTap($open)
         .onAppear { cal.start() }
         .help(cal.eventAccess == .granted ? "\(left.count) event\(left.count == 1 ? "" : "s") left today. Click for the list" : "Calendar access is needed")
         .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { EventListPopover(title: "Agenda") }
+    }
+}
+
+/// A tile inside the tile: the day number over the month, then the next two events with a "+N" for more.
+struct DateEventsTile: View {
+    let compact: Bool
+    @Environment(\.dockEdge) var dockEdge
+    @ObservedObject var cal = ProdCalendar.shared
+    @ObservedObject var clock = Clock.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        let calendar = Calendar.current
+        let list = EventLogic.upcoming(cal.events, now: clock.now)
+        TileBox(active: open) {
+            Scaled { u in
+                let day = VStack(spacing: 0) {
+                    Text(clock.now.formatted(.dateTime.day())).font(RefStyle.numeral(compact ? 24 : 38, u)).monospacedDigit().lineLimit(1)
+                    Text(clock.now.formatted(.dateTime.month(.abbreviated))).font(RefStyle.caption(compact ? 12 : 15, u)).foregroundStyle(.secondary)
+                }
+                if compact {
+                    day.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(spacing: 12 * u) {
+                        day.frame(width: 78 * u).frame(maxHeight: .infinity)
+                            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12 * u, style: .continuous))
+                        if cal.eventAccess != .granted {
+                            AccessPrompt(access: cal.eventAccess, what: "Calendar", allow: { cal.requestEvents() }, pane: "Privacy_Calendars")
+                            Spacer(minLength: 0)
+                        } else if list.isEmpty {
+                            Text("Nothing more today").font(RefStyle.title(16, u)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            VStack(alignment: .leading, spacing: 5 * u) {
+                                ForEach(Array(list.prefix(2))) { e in
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(e.title).font(RefStyle.title(16.5, u)).foregroundStyle(e.colour.map { Color(nsColor: $0) } ?? Color.accentColor).lineLimit(1)
+                                        Text(EventLogic.range(e, calendar: calendar)).font(RefStyle.caption(15, u)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.vertical, 10 * u).padding(.horizontal, 10 * u)
+                    .overlay(alignment: .bottomTrailing) {
+                        if list.count > 2 {
+                            Text("+\(list.count - 2)").font(RefStyle.title(13, u)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 9 * u).padding(.vertical, 3 * u).background(Color.primary.opacity(0.1), in: Capsule()).padding(8 * u)
+                        }
+                    }
+                }
+            }
+        }
+        .popTap($open)
+        .onAppear { cal.start() }
+        .help("\(list.count) event\(list.count == 1 ? "" : "s") coming up. Click for the list")
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { EventListPopover(title: "Coming up") }
     }
 }
 
@@ -779,10 +840,12 @@ struct RemindersTile: View {
                 }
                 .padding(.horizontal, 10)
             } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(sorted.prefix(3))) { r in ReminderRow(r: r, size: 11.5) }
+                Scaled { u in
+                    VStack(alignment: .leading, spacing: 5 * u) {
+                        ForEach(Array(sorted.prefix(3))) { r in ReminderRow(r: r, size: RefStyle.size(17, u)) }
+                    }
+                    .padding(.horizontal, 14 * u).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 10)
             }
         }
         .popTap($open)
@@ -817,12 +880,17 @@ private struct ReminderRow: View {
     var body: some View {
         let label = ReminderLogic.label(r, now: clock.now, calendar: .current)
         let done = cal.completing.contains(r.id)
-        HStack(spacing: 6) {
-            RoundCheck(on: done) { cal.complete(r.id) }.help("Mark as done in Reminders")
-            Text(r.title).font(.system(size: size)).lineLimit(1).strikethrough(done).foregroundStyle(done ? .secondary : .primary)
+        let ring = r.colour.map { Color(nsColor: $0) } ?? Color.accentColor
+        HStack(spacing: size * 0.4) {
+            Group {
+                if done { Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(ring) } else { Circle().strokeBorder(ring, lineWidth: max(1.5, size * 0.11)) }
+            }
+            .frame(width: size, height: size).contentShape(Circle()).onTapGesture { cal.complete(r.id) }.help("Mark as done in Reminders")
+            Text(r.title).font(.system(size: size, weight: .medium)).lineLimit(1).strikethrough(done).foregroundStyle(done ? .secondary : .primary)
+            if r.urgent { Text("!").font(.system(size: size, weight: .bold)).foregroundStyle(.red) }
             Spacer(minLength: 4)
             if let label {
-                Text(label.text).font(.system(size: size - 1)).monospacedDigit().foregroundStyle(label.overdue ? Color.orange : Color.secondary)
+                Text(label.text).font(.system(size: size * 0.92, weight: label.overdue ? .semibold : .regular)).monospacedDigit().lineLimit(1).foregroundStyle(label.overdue ? Color.orange : Color.secondary)
             }
         }
     }

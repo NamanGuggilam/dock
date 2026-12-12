@@ -35,16 +35,16 @@ enum WidgetRegistry {
 /// The widgets Ledge started with, plus the flip clock and the song tile.
 enum CoreWidgets {
     static let defs: [WidgetDef] = [
-        WidgetDef("apps", "Apps (favourites and most used)", "Apps & Files", "square.grid.2x2.fill") { _ in AppsTile() },
+        WidgetDef("apps", "Apps (favourites and most used)", "Apps & Files", "square.grid.2x2.fill") { _ in AppsFolderTile(glyph: false) },
         WidgetDef("open", "Open apps", "Apps & Files", "macwindow.on.rectangle") { _ in OpenTile() },
         WidgetDef("minimized", "Minimised windows", "Apps & Files", "arrow.down.right.and.arrow.up.left.rectangle") { _ in MinimizedTile() },
         WidgetDef("shelf", "File shelf", "Apps & Files", "tray") { _ in ShelfTile() },
         WidgetDef("trash", "Trash", "Apps & Files", "trash") { _ in TrashTile() },
-        WidgetDef("clock", "Clock", "Time", "clock") { _ in ClockTile() },
+        WidgetDef("clock", "Clock", "Time", "clock", span: 1.7) { compact in PlainClockTile(compact: compact) },
         WidgetDef("flipClock", "Flip clock", "Time", "clock.badge", span: 2.5) { compact in FlipClockTile(compact: compact) },
-        WidgetDef("weather", "Weather", "Weather", "cloud.sun") { _ in WeatherTile() },
+        WidgetDef("weather", "Weather", "Weather", "cloud.sun", span: 1.5) { compact in WeatherChipTile(compact: compact) },
         WidgetDef("today", "Time, date and weather", "Time", "clock.badge.checkmark", span: 2) { compact in TodayTile(compact: compact) },
-        WidgetDef("nowPlaying", "Now playing", "Media", "music.note", span: 4.4) { compact in NowPlayingTile(compact: compact) },
+        WidgetDef("nowPlaying", "Now playing", "Media", "music.note", span: 4.2) { compact in NowPlayingTile(compact: compact) },
         WidgetDef("system", "System bars", "System", "cpu") { _ in SystemTile() },
         WidgetDef("awake", "Keep awake", "System", "cup.and.saucer") { _ in AwakeTile() },
         WidgetDef("clipboard", "Clipboard", "Utilities", "doc.on.clipboard") { _ in ClipboardTile() },
@@ -136,40 +136,90 @@ struct NowPlayingTile: View {
 
     private var wide: some View {
         TileBox {
-            HStack(spacing: 10) {
-                art.aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)).padding(.vertical, 6)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(music.hasTrack ? music.title : "Nothing playing").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                    Text(music.hasTrack ? music.artist : "Play something and it shows here").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.15))
-                            Capsule().fill(Color.primary.opacity(0.7)).frame(width: max(3, g.size.width * NowPlayingTile.fraction(elapsed: music.elapsed(at: clock.now), duration: music.duration)))
+            Scaled { u in
+                HStack(spacing: 14 * u) {
+                    art.frame(width: 84 * u, height: 84 * u).clipShape(RoundedRectangle(cornerRadius: 14 * u, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1 * u) {
+                        Text(music.hasTrack ? music.title : "Nothing playing").font(.system(size: RefStyle.size(19, u), weight: .semibold)).lineLimit(1)
+                        Text(music.hasTrack ? music.artist : "Play something").font(RefStyle.caption(16, u)).foregroundStyle(.secondary).lineLimit(1)
+                        GeometryReader { g in
+                            let f = NowPlayingTile.fraction(elapsed: music.elapsed(at: clock.now), duration: music.duration)
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.18))
+                                Capsule().fill(Color.primary.opacity(0.8)).frame(width: max(6 * u, g.size.width * f))
+                            }
                         }
+                        .frame(height: 6 * u).padding(.top, 6 * u)
                     }
-                    .frame(height: 4).padding(.top, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8 * u) {
+                        RoundButton(symbol: "backward.fill", diameter: 34 * u, glyph: 14 * u, fill: Color.primary.opacity(0.2), enabled: music.hasTrack) { music.previous() }
+                        RoundButton(symbol: music.isPlaying ? "pause.fill" : "play.fill", diameter: 48 * u, glyph: 20 * u, fill: Color.primary.opacity(0.2), enabled: music.hasTrack) { music.playPause() }
+                        RoundButton(symbol: "forward.fill", diameter: 34 * u, glyph: 14 * u, fill: Color.primary.opacity(0.2), enabled: music.hasTrack) { music.next() }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 4) {
-                    control("backward.fill", 11) { music.previous() }
-                    control(music.isPlaying ? "pause.fill" : "play.fill", 15) { music.playPause() }
-                    control("forward.fill", 11) { music.next() }
-                }
+                .padding(.horizontal, 10 * u)
             }
-            .padding(.horizontal, 8)
         }
-    }
-
-    private func control(_ symbol: String, _ size: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size)).frame(width: size * 2.1, height: size * 2.1).background(Color.primary.opacity(0.12), in: Circle()).contentShape(Circle())
-        }
-        .buttonStyle(.plain).disabled(!music.hasTrack)
     }
 
     /// How far through the track, 0 to 1 (0 when unknown).
     static func fraction(elapsed: Double?, duration: Double?) -> CGFloat {
         guard let elapsed, let duration, duration > 0 else { return 0 }
         return CGFloat(min(1, max(0, elapsed / duration)))
+    }
+}
+
+/// The plain clock: just large rounded numerals.
+struct PlainClockTile: View {
+    let compact: Bool
+    @ObservedObject var clock = Clock.shared
+
+    var body: some View {
+        TileBox {
+            Scaled { u in
+                // Just the digits: the AM / PM mark is left out.
+                Text(clock.now.formatted(.dateTime.hour().minute()).replacingOccurrences(of: "\\s*[AaPp]\\.?[Mm]\\.?", with: "", options: .regularExpression))
+                    .font(.system(size: compact ? 22 : RefStyle.size(46, u), weight: .semibold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .help(clock.now.formatted(date: .complete, time: .shortened))
+    }
+}
+
+/// The compact weather tile: the weather symbol and the temperature on one line (stacked on a side dock).
+struct WeatherChipTile: View {
+    let compact: Bool
+    @Environment(\.dockEdge) var dockEdge
+    @ObservedObject var weather = Weather.shared
+    @ViewState private var open = false
+    @ViewState private var city = ""
+
+    var body: some View {
+        let look = Weather.look(weather.code)
+        let temp = weather.temperature.map { "\(Int($0.rounded()))°" }
+        TileBox(active: open) {
+            Scaled { u in
+                let icon = Image(systemName: weather.temperature == nil ? "location.slash" : look.symbol).symbolRenderingMode(.multicolor)
+                if compact {
+                    VStack(spacing: 2) {
+                        icon.font(.system(size: 18))
+                        Text(temp ?? "Set city").font(.system(size: temp == nil ? 9 : 13, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(spacing: 8 * u) {
+                        icon.font(.system(size: RefStyle.size(36, u)))
+                        Text(temp ?? "Set city").font(.system(size: RefStyle.size(temp == nil ? 20 : 40, u), weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    .padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .popTap($open) { city = weather.place }
+        .help(weather.temperature == nil ? "Weather: click to set your city" : "\(look.word) in \(weather.place)")
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { WeatherPanel(city: $city) }
     }
 }
