@@ -69,7 +69,7 @@ enum BarActions {
             BarAction(id: "research", title: "Research…", symbol: "sparkles", words: "claude", run: .fill("research ")),
             BarAction(id: "inbox", title: "What's New in My Inbox", symbol: "envelope.badge", words: "gmail email mail unread google", run: .ask("What is new in my inbox today?")),
             BarAction(id: "today", title: "What's on My Calendar Today", symbol: "calendar", words: "google schedule events", run: .ask("What is on my calendar today?")),
-            BarAction(id: "drive", title: "Find in Google Drive…", symbol: "externaldrive", words: "docs files google", run: .fill("find in my drive ")),
+            BarAction(id: "drive", title: "Search Google Drive…", symbol: "externaldrive", words: "docs files find", run: .fill("search my drive for ")),
             BarAction(id: "gmail", title: "Open Gmail", symbol: "envelope.open", words: "google mail email", run: .perform(.openURL("https://mail.google.com"))),
             BarAction(id: "keep", title: "Open Google Keep", symbol: "lightbulb", words: "notes", run: .perform(.openURL("https://keep.google.com"))),
             BarAction(id: "gdrive", title: "Open Google Drive", symbol: "externaldrive", run: .perform(.openURL("https://drive.google.com"))),
@@ -442,7 +442,7 @@ final class BarModel: ObservableObject {
         asking = true
         pending = question
         func google(_ task: String) {
-            status = "Looking in your Google account…"
+            status = "Looking in your mail and calendar…"
             Google.run(task, history: earlier) { [weak self] answer in
                 guard let self, self.askToken == mine else { return }
                 self.asking = false

@@ -38,7 +38,7 @@ Drag it anywhere and it reopens there.
 - Return does the selected row; Shift-Return always asks Claude; Command-Return shows an app or file in Finder;
   Up Arrow in an empty field brings back what you asked before.
 - Google: questions about your mail, calendar or Drive go to the Gmail, Google Calendar and Google Drive connectors
-  of your Claude account. Claude can read, search and save a Gmail draft. It is not given the tools that send,
+  of your Claude account (mail only: the main Gmail; the calendar is read from this Mac, and Drive is only opened, because those two connectors are signed in to another account). Claude can read, search and save a Gmail draft. It is not given the tools that send,
   delete, label, share or change anything. Google Keep has no connector: the bar can only open it.
 
 - Ask about what is in front: Shift-Command-Space reads the text you have selected (or else the document or page

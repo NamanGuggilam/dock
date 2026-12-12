@@ -160,7 +160,7 @@ enum Brief {
 
     static let task = """
     Put together my brief for today, in this order and with these plain headings:
-    TODAY: every event on my Google Calendar today, in time order (time and title); "Nothing scheduled." if none. Then one line for anything tomorrow morning before noon.
+    TODAY: every event on my calendar today (from the list you were given), in time order (time and title); "Nothing scheduled." if none. Then one line for anything tomorrow morning before noon.
     NEEDS YOU: emails from the last 24 hours that a person wrote to me and that need a reply or an action (teachers, school, college, research, people I know). Leave out newsletters, promotions, receipts and automatic notifications. At most 6, each as: sender, subject, and in a few words what is needed. "Nothing needs a reply." if none.
     COMING UP: deadlines or due dates that fall within the next 3 days only (nothing later), from the calendar or from emails a person or my school sent me, not from marketing; at most 4; leave this heading out if there are none.
     Do not comment on which account this is or add anything after the last heading.

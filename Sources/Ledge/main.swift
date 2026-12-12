@@ -97,8 +97,15 @@ if args.contains("--self-test") {
         let centred = NSPoint(x: main.midX - Bar.width / 2, y: main.maxY - main.height * 0.24)
         return Bar.topLeft(saved: nil, screens: [main], main: main) == centred && Bar.topLeft(saved: [100, 700], screens: [main], main: main) == NSPoint(x: 100, y: 700) && Bar.topLeft(saved: [5000, 700], screens: [main], main: main) == centred && Bar.topLeft(saved: [100], screens: [main], main: main) == centred
     }())
-    check("google: mail, Drive and calendar questions go to the Google account; everything else does not", Google.looksLike("what's new in my inbox?") && Google.looksLike("any unread email from Dr. Kim") && Google.looksLike("find the ISCO draft in my drive") && Google.looksLike("what is on my calendar tomorrow") && !Google.looksLike("open notes") && !Google.looksLike("what is the capital of France") && !Google.looksLike("draft an email to kim@example.com about the meeting") && !Google.looksLike("driver update"))
-    check("google: Claude can read and draft, and is not given anything that sends, deletes or changes", Google.tools.count == 17 && Google.tools.allSatisfy { $0.hasPrefix("mcp__claude_ai_G") } && !Google.tools.contains { t in ["send", "trash", "delete", "label_", "share", "update_file", "create_event", "update_event", "respond", "forward", "reply", "spam", "create_file", "copy_file"].contains { t.contains($0) } })
+    check("google: mail, Drive and calendar questions go to the Google account; everything else does not", Google.looksLike("what's new in my inbox?") && Google.looksLike("any unread email from Dr. Kim") && !Google.looksLike("find the ISCO draft in my drive") && Google.looksLike("what is on my calendar tomorrow") && !Google.looksLike("open notes") && !Google.looksLike("what is the capital of France") && !Google.looksLike("draft an email to kim@example.com about the meeting") && !Google.looksLike("driver update"))
+    check("google: Claude can read and draft, and is not given anything that sends, deletes or changes", Google.tools.count == 8 && Google.tools.allSatisfy { $0.hasPrefix("mcp__claude_ai_Gmail__") } && !Google.tools.contains { t in ["send", "trash", "delete", "label_", "share", "update_file", "create_event", "update_event", "respond", "forward", "reply", "spam", "create_file", "copy_file"].contains { t.contains($0) } })
+    check("calendar: events from this Mac are listed for Claude in time order", { () -> Bool in
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let at = { (d: Int, h: Int) in cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h))! }
+        return Organizer.agendaLines([("Study group", at(12, 16), at(12, 17), false), ("Holiday", at(11, 0), at(12, 0), true)], calendar: cal, locale: Locale(identifier: "en_US")) == ["Fri 11 Dec, all day: Holiday", "Sat 12 Dec, 4:00 PM-5:00 PM: Study group"]
+            && Google.prompt("what is on today", calendar: "Sat 12 Dec, all day: X").contains("Sat 12 Dec, all day: X") && Google.prompt("x").contains("could not be read")
+    }())
     check("google: the quick model can hand a request over, and a follow-up carries the earlier turns", { () -> Bool in
         let r = Assistant.parse("{\"say\":\"Checking.\",\"actions\":[{\"type\":\"google\",\"task\":\"List today's unread email\"}]}", apps: [])
         let h = [Assistant.Turn(asked: "what is on my calendar today", answered: "Physics at 4.")]
