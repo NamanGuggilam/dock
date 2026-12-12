@@ -404,8 +404,8 @@ final class WidgetGallery {
     private var window: NSWindow?
 
     /// Save the whole gallery as a PNG (LEDGE_GALLERY_SHOT=<file>), without needing it on screen.
-    func save(to path: String) {
-        let host = NSHostingView(rootView: GalleryView(flat: true).environmentObject(Store.shared).frame(width: 1180))
+    func save(to path: String, only: Set<String>? = nil, tile: CGFloat? = nil, done: (() -> Void)? = nil) {
+        let host = NSHostingView(rootView: GalleryView(flat: true, only: only, tileSize: tile).environmentObject(Store.shared).frame(width: 1180))
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = host
         let size = host.fittingSize
@@ -417,6 +417,7 @@ final class WidgetGallery {
             guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            done?()
         }
     }
 
@@ -438,6 +439,10 @@ struct GalleryView: View {
     private let tile: CGFloat = 58
     /// For saving it as a picture: draw it all, without the scroll view.
     var flat = false
+    /// Draw only these widgets (for a close look at a few); nil draws them all.
+    var only: Set<String>? = nil
+    /// Tile size: bigger for a close look.
+    var tileSize: CGFloat? = nil
 
     var body: some View {
         if flat { content.background(Color(nsColor: .underPageBackgroundColor)).environment(\.dockEdge, .top) } else { scrolling }
@@ -453,10 +458,10 @@ struct GalleryView: View {
         Group {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(WidgetRegistry.categories, id: \.self) { cat in
-                    let defs = WidgetRegistry.all.filter { $0.category == cat }
+                    let defs = WidgetRegistry.all.filter { $0.category == cat && (only?.contains($0.id) ?? true) }
                     if !defs.isEmpty {
                         Text(cat).font(.headline)
-                        FlowRows(defs: defs, tile: tile)
+                        FlowRows(defs: defs, tile: tileSize ?? tile)
                     }
                 }
             }

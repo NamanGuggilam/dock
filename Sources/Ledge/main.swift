@@ -5,6 +5,17 @@ import SwiftUI
 // awake, a file shelf) and your own apps and folders. Runs as an accessory app (no Dock icon, no menu bar).
 let args = CommandLine.arguments
 
+// `Ledge --gallery-shot <out.png> [id,id,…] [tile size]`: a picture of the widget catalogue (or of a few widgets, drawn
+// bigger), then exit. No dock is started and nothing on screen changes, so it can run beside the installed Ledge.
+if let i = args.firstIndex(of: "--gallery-shot"), args.count > i + 1 {
+    _ = NSApplication.shared
+    let only = args.count > i + 2 && !args[i + 2].isEmpty ? Set(args[i + 2].split(separator: ",").map(String.init)) : nil
+    let tile = args.count > i + 3 ? Double(args[i + 3]).map { CGFloat($0) } : nil
+    WidgetGallery.shared.save(to: args[i + 1], only: only, tile: tile) { exit(0) }
+    RunLoop.main.run(until: Date().addingTimeInterval(20))
+    exit(1)
+}
+
 // `Ledge --self-test`: checks the pure logic and exits (0 = all good). No window, no clipboard, no network.
 if args.contains("--self-test") {
     var failed = 0

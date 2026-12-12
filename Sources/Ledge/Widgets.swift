@@ -27,9 +27,9 @@ struct WidgetDef: Identifiable {
 
 /// The catalogue: every widget a dock can hold. Each group lives in its own file and adds its widgets here.
 enum WidgetRegistry {
-    static let all: [WidgetDef] = CoreWidgets.defs + TimeWidgets.defs + SystemWidgets.defs + UtilityWidgets.defs + ProductivityWidgets.defs
+    static let all: [WidgetDef] = CoreWidgets.defs + TimeWidgets.defs + SystemWidgets.defs + UtilityWidgets.defs + ProductivityWidgets.defs + InfoWidgets.defs + DataWidgets.defs
     static let byID: [String: WidgetDef] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    static let categories = ["Apps & Files", "Time", "Weather", "Media", "System", "Productivity", "Utilities", "Ledge"]
+    static let categories = ["Apps & Files", "Time", "Weather", "Media", "System", "Productivity", "People", "Markets", "Business", "Developer", "Utilities", "Ledge"]
 }
 
 /// The widgets Ledge started with, plus the flip clock and the song tile.
