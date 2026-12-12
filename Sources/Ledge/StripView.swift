@@ -811,12 +811,23 @@ struct ZenTile: View {
     @ViewState private var open = false
     @ViewState private var task = ""
     @ViewState private var music = true
+    @ViewState private var minutes = 0
     @ViewState private var guardID = UUID()
     @FocusState private var typing: Bool
 
     var body: some View {
         TileBox(active: zen.on) {
-            Image(systemName: zen.on ? "leaf.fill" : "leaf").font(.system(size: 19)).foregroundStyle(zen.on ? Color.green : Color.primary)
+            if zen.on {
+                // On: the leaf and the session's clock (time left in a timed session, else time in).
+                TimelineView(.periodic(from: .now, by: 20)) { ctx in
+                    VStack(spacing: 1) {
+                        Image(systemName: "leaf.fill").font(.system(size: 15)).foregroundStyle(Color.green)
+                        Text(Zen.clockText(zen.state, now: ctx.date)).font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Image(systemName: "leaf").font(.system(size: 19)).foregroundStyle(Color.primary)
+            }
         }
         .onTapGesture {
             if zen.on {
@@ -836,6 +847,13 @@ struct ZenTile: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Zen").font(.headline)
                 TextField("What are you working on? (ACT prep, physics paper…)", text: $task).textFieldStyle(.roundedBorder).frame(width: 300).focused($typing).onSubmit { start() }
+                Picker("For", selection: $minutes) {
+                    Text("Until I end it").tag(0)
+                    Text("25 min").tag(25)
+                    Text("50 min").tag(50)
+                    Text("90 min").tag(90)
+                }
+                .pickerStyle(.segmented).frame(width: 300)
                 Toggle("Start my music", isOn: $music)
                 Toggle("Ask Claude which sites and apps it needs", isOn: Binding(get: { store.config.zenAsk }, set: { store.config.zenAsk = $0 })).disabled(ZenAdvisor.tool == nil)
                 Text(task.trimmingCharacters(in: .whitespaces).isEmpty
@@ -854,7 +872,7 @@ struct ZenTile: View {
 
     private func start() {
         open = false
-        zen.start(task: task, music: music, ask: store.config.zenAsk)
+        zen.start(task: task, music: music, ask: store.config.zenAsk, minutes: minutes)
     }
 }
 

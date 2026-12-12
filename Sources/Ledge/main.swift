@@ -184,11 +184,39 @@ if args.contains("--self-test") {
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-zen-\(UUID().uuidString)/state.json")
         defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
         guard !Zen.read(f).on else { return false }
-        let s = Zen.State(on: true, task: "ACT prep", allow: ["wiley.com"], music: true)
+        let s = Zen.State(on: true, task: "ACT prep", allow: ["wiley.com"], music: true, since: 1_800_000_000_000)
         Zen.write(f, s)
         let back = Zen.read(f)
         Zen.write(f, Zen.State())
         return back == s && Zen.read(f) == Zen.State()
+    }())
+    check("zen: a timed session keeps when it began and when it ends; a re-publish does not move the start", { () -> Bool in
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-zen-\(UUID().uuidString)/state.json")
+        defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+        let s = Zen.State(on: true, task: "x", allow: [], music: false, since: 1_800_000_000_000, until: 1_800_001_500_000)
+        Zen.write(f, s)
+        var again = Zen.read(f)
+        guard again == s else { return false }
+        again.allow = ["a.com"]
+        Zen.write(f, again)
+        return Zen.read(f).since == s.since && Zen.read(f).until == s.until
+            && Zen.clockText(s, now: Date(timeIntervalSince1970: 1_800_000_060)) == "24m"
+            && Zen.clockText(Zen.State(on: true, since: 1_800_000_000_000), now: Date(timeIntervalSince1970: 1_800_000_725)) == "12m"
+    }())
+    check("zen: a pull turned back is one line in the shared log", { () -> Bool in
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("ledge-zen-\(UUID().uuidString)/pulls.jsonl")
+        defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+        Zen.logPull(what: "Netflix", to: f)
+        Zen.logPull(what: "TV", to: f)
+        let lines = ((try? String(contentsOf: f, encoding: .utf8)) ?? "").split(separator: "\n")
+        return lines.count == 2 && lines[0].contains("\"what\":\"Netflix\"") && lines[1].contains("\"app\":\"Ledge\"")
+    }())
+    check("zen dim: the sheet goes under the front app's top real window, not its small or other apps' windows", { () -> Bool in
+        func w(_ n: Int, pid: Int, layer: Int = 0, width: Double = 800, height: Double = 600) -> [String: Any] {
+            [kCGWindowNumber as String: n, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: ["Width": width, "Height": height]]
+        }
+        let list = [w(1, pid: 9, layer: 25), w(2, pid: 7), w(3, pid: 9, width: 40, height: 20), w(4, pid: 9), w(5, pid: 9)]
+        return ZenDim.frontWindow(in: list, pid: 9) == 4 && ZenDim.frontWindow(in: list, pid: 3) == nil
     }())
     check("zen: its file is in a folder of its own", Zen.file.path.hasSuffix("/Application Support/DeskZen/state.json"))
     check("zen advice: JSON is found in the reply and cleaned; anything else is nil", { () -> Bool in

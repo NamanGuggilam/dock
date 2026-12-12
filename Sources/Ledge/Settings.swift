@@ -356,6 +356,7 @@ struct GeneralSettings: View {
             Section("Zen") {
                 Toggle("Zen is on", isOn: Binding(get: { Zen.shared.on }, set: { on in if on != Zen.shared.on { Zen.shared.toggle() } }))
                 Toggle("Ask Claude which sites and apps a task needs", isOn: $store.config.zenAsk)
+                Toggle("Dim everything but the window I am working in", isOn: Binding(get: { store.config.zenDim }, set: { store.config.zenDim = $0; Zen.shared.dimChanged() }))
                 TextField("Apps closed in Zen", text: Binding(get: { store.config.zenApps.joined(separator: ", ") }, set: { store.config.zenApps = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }), axis: .vertical)
                 Text("Zen quiets Ledge, Lumen and NotchPad together. Apps whose name has one of these words are closed while it is on. Lumen has its own list of sites.").font(.caption).foregroundStyle(.secondary)
             }

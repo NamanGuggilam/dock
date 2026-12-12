@@ -136,6 +136,8 @@ struct Config: Codable {
     var zenApps: [String] = Config.defaultZenApps
     /// Zen with a task: ask Claude which sites and apps the task needs.
     var zenAsk = true
+    /// Zen: dim everything but the window you are working in.
+    var zenDim = true
     var shelf: [String] = []
     /// Weather: off until you type a city (that is the only thing sent to the weather service).
     var city = ""

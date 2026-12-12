@@ -76,6 +76,15 @@ The leaf tile is one switch for the desktop. Click it, say what you are working 
   in Settings.
 - With a task ("ACT prep"): also, every other app is hidden until you come back, and Claude (the `claude` tool on this
   Mac, your own account; only the task text is sent) can suggest the sites and apps the task needs.
+- Dimming: everything but the window you are working in is dimmed (a see-through sheet kept just under the front
+  window; clicks pass through). Turn it off in Settings, Zen.
+- Timed sessions: pick 25, 50 or 90 minutes when starting; Zen ends itself and the tile shows the minutes left.
+- Any app can start it: NotchPad's focus timer and its task list start Zen too, and Ledge follows (hides the other
+  apps for a task, asks Claude what the task needs).
+- Pulls: an app from the list that is opened during Zen is closed again and counted in
+  `~/Library/Application Support/DeskZen/pulls.jsonl` (Lumen adds resting sites); NotchPad shows the total when Zen ends.
+- Other apps can ask Ledge for the launcher (`com.naman.ledge.launcher`) or Dock Settings (`com.naman.ledge.settings`)
+  with a distributed notification; NotchPad's round buttons do.
 - The other apps follow a small contract: `~/Library/Application Support/DeskZen/state.json`
   (`{"on": true, "task": "ACT prep", "allow": ["act.org"], "music": true}`) and the distributed notification
   `com.naman.zen.changed`. Lumen keeps only the task's tabs and sites; NotchPad keeps its working tabs.

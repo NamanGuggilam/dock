@@ -9,8 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if store.config.replaceDock { DockControl.hide() }
         Badges.shared.set(on: store.config.badges)
         NowPlaying.shared.start()
+        Remote.start()
         docks = DockManager(store: store)
         let env = ProcessInfo.processInfo.environment
+        if let path = env["LEDGE_DIM_TEST"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ZenDim.shared.probe(to: path) } }
         if let log = env["LEDGE_CLICKTEST"] {
             // Open, switch between and close tiles on the main dock: every click must change what is open.
             docks?.main?.clickTest(indexes: [0, 1, 0, 0, 1, 1, 2, 2, 3, 3], log: log)
