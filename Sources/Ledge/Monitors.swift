@@ -3,6 +3,8 @@ import Combine
 import IOKit.ps
 import IOKit.pwr_mgt
 import ApplicationServices
+import AVFoundation
+import CoreAudio
 
 // ── Clock ──────────────────────────────────────────────────────────────────
 final class Clock: ObservableObject {
@@ -396,5 +398,265 @@ final class Badges: ObservableObject {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else { return [] }
         return value as? [AXUIElement] ?? []
+    }
+}
+
+// ── Sound: output devices, microphone level, voice recorder ────────────────
+// Nothing here touches the microphone until the user clicks a widget that needs it.
+
+/// The testable parts of the sound widgets.
+enum AudioLogic {
+    /// 0 to 1 from a meter reading in decibels (-60 and quieter is 0, 0 dB is 1). Gamma 1.6 keeps quiet rooms from looking busy.
+    static func meterLevel(db: Float) -> Double {
+        if db.isNaN { return 0 }
+        let linear = min(1, max(0, Double(db + 60) / 60))
+        return pow(linear, 1.6)
+    }
+
+    /// "0:14", "12:05", "1:02:03".
+    static func timerText(_ seconds: TimeInterval) -> String {
+        let s = Int(max(0, seconds))
+        let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
+    }
+
+    /// A short label for an output device: "MacBook", "AirPods", "Display", else the first word or two.
+    static func shortName(_ name: String, transport: UInt32) -> String {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        for word in ["MacBook", "AirPods", "Mac mini", "Mac Studio", "iMac", "Studio Display", "HomePod", "Beats"] where n.localizedCaseInsensitiveContains(word) {
+            return word == "Studio Display" ? "Display" : word
+        }
+        if transport == kAudioDeviceTransportTypeHDMI || transport == kAudioDeviceTransportTypeDisplayPort { return "Display" }
+        let words = n.split(separator: " ")
+        if words.count <= 2 { return n.isEmpty ? "Sound" : n }
+        return words.prefix(2).joined(separator: " ")
+    }
+
+    /// The SF Symbol for an output device.
+    static func symbol(name: String, transport: UInt32) -> String {
+        let n = name.lowercased()
+        if n.contains("airpods") { return "airpodspro" }
+        if n.contains("homepod") { return "homepodmini.fill" }
+        if n.contains("macbook") || n.contains("built-in") || n.contains("speakers") && transport == kAudioDeviceTransportTypeBuiltIn { return "laptopcomputer" }
+        switch transport {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "headphones"
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: return "display"
+        case kAudioDeviceTransportTypeAirPlay: return "airplayaudio"
+        case kAudioDeviceTransportTypeUSB: return "hifispeaker"
+        case kAudioDeviceTransportTypeBuiltIn: return "laptopcomputer"
+        default: return "speaker.wave.2"
+        }
+    }
+
+    /// The other devices, current one left out, at most `limit`.
+    static func others(_ all: [AudioOut], current: AudioObjectID, limit: Int) -> [AudioOut] {
+        Array(all.filter { $0.id != current }.prefix(limit))
+    }
+}
+
+struct AudioOut: Identifiable, Equatable {
+    let id: AudioObjectID
+    let name: String
+    let transport: UInt32
+    var short: String { AudioLogic.shortName(name, transport: transport) }
+    var symbol: String { AudioLogic.symbol(name: name, transport: transport) }
+}
+
+/// The Mac's sound output devices (CoreAudio) and which one is the default. Looks again every 3 s, so a pair of
+/// AirPods that connects shows up without any action.
+final class AudioOutputs: ObservableObject {
+    static let shared = AudioOutputs()
+    @Published private(set) var devices: [AudioOut] = []
+    @Published private(set) var current: AudioObjectID = 0
+    private var timer: Timer?
+
+    private init() {
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 1
+    }
+
+    var currentDevice: AudioOut? { devices.first { $0.id == current } }
+
+    func refresh() {
+        let list = AudioOutputs.readDevices()
+        if list != devices { devices = list }
+        let cur = AudioOutputs.readDefault()
+        if cur != current { current = cur }
+    }
+
+    /// Make `device` the default output. Done in CoreAudio, no permission needed.
+    func select(_ device: AudioOut) {
+        var id = device.id
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+        if status == noErr { current = device.id }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refresh(); VolumeMonitor.shared.refresh() }
+    }
+
+    private static func readDefault() -> AudioObjectID {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        _ = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &device)
+        return device
+    }
+
+    private static func readDevices() -> [AudioOut] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        var out: [AudioOut] = []
+        for id in ids {
+            // Only devices that have output streams.
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var sz: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &sz) == noErr, sz > 0 else { continue }
+            var transport: UInt32 = 0
+            var tAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var tSize = UInt32(MemoryLayout<UInt32>.size)
+            _ = AudioObjectGetPropertyData(id, &tAddr, 0, nil, &tSize, &transport)
+            // Hidden helper devices (aggregates made by apps) are not choices a person wants.
+            if transport == kAudioDeviceTransportTypeAggregate || transport == kAudioDeviceTransportTypeVirtual { continue }
+            var nAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var cf: Unmanaged<CFString>?
+            var nSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nAddr, 0, nil, &nSize, &cf) == noErr, let name = cf?.takeRetainedValue() as String? else { continue }
+            out.append(AudioOut(id: id, name: name, transport: transport))
+        }
+        return out
+    }
+}
+
+/// Microphone permission, asked only when a widget is clicked. The system kills an app that asks without a usage
+/// text in its Info.plist, so without one Ledge opens the Microphone pane of System Settings instead of asking.
+enum MicAccess {
+    static var hasUsageText: Bool { Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil }
+    static var authorized: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
+
+    /// Call from a click only.
+    static func request(_ done: @escaping (Bool) -> Void) {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: done(true)
+        case .notDetermined where hasUsageText:
+            AVCaptureDevice.requestAccess(for: .audio) { granted in DispatchQueue.main.async { done(granted) } }
+        default:
+            if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(u) }
+            done(false)
+        }
+    }
+
+    /// An AVAudioRecorder with metering on, writing to `url`; nil if the microphone cannot be opened.
+    static func recorder(url: URL, settings: [String: Any]) -> AVAudioRecorder? {
+        guard let r = try? AVAudioRecorder(url: url, settings: settings) else { return nil }
+        r.isMeteringEnabled = true
+        return r.prepareToRecord() && r.record() ? r : nil
+    }
+}
+
+/// The live input level, while the user has switched it on. Nothing is kept: the sound goes to a temporary file
+/// that is deleted when the meter stops.
+final class MicMonitor: ObservableObject {
+    static let shared = MicMonitor()
+    @Published private(set) var level: Double = 0
+    @Published private(set) var listening = false
+    private var recorder: AVAudioRecorder?
+    private var timer: Timer?
+    private var file: URL?
+
+    func toggle() {
+        if listening { stop(); return }
+        MicAccess.request { [weak self] ok in if ok { self?.begin() } }
+    }
+
+    private func begin() {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ledge-meter-\(UUID().uuidString).caf")
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16]
+        guard let r = MicAccess.recorder(url: url, settings: settings) else { return }
+        recorder = r
+        file = url
+        listening = true
+        timer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            guard let self, let r = self.recorder else { return }
+            r.updateMeters()
+            self.level = AudioLogic.meterLevel(db: r.averagePower(forChannel: 0))
+        }
+    }
+
+    func stop() {
+        timer?.invalidate(); timer = nil
+        recorder?.stop(); recorder = nil
+        if let file { try? FileManager.default.removeItem(at: file) }
+        file = nil
+        listening = false
+        level = 0
+    }
+}
+
+/// Records the microphone to ~/Documents/Recordings as .m4a (AAC). Asks for the microphone on the first click.
+final class VoiceRecorder: ObservableObject {
+    static let shared = VoiceRecorder()
+    static let bars = 26
+    enum State { case idle, recording, paused }
+    @Published private(set) var state: State = .idle
+    @Published private(set) var elapsed: TimeInterval = 0
+    /// Newest level last, 0 to 1.
+    @Published private(set) var levels: [Double] = []
+    @Published private(set) var lastFile: URL?
+    private var recorder: AVAudioRecorder?
+    private var timer: Timer?
+
+    static var folder: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Recordings", isDirectory: true) }
+
+    static func fileName(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return "Recording " + f.string(from: date) + ".m4a"
+    }
+
+    /// Start (idle), or stop and save (recording or paused).
+    func startOrStop() {
+        if state == .idle { MicAccess.request { [weak self] ok in if ok { self?.begin() } } } else { stop() }
+    }
+
+    func pauseOrResume() {
+        guard let r = recorder else { return }
+        if state == .recording { r.pause(); state = .paused } else if state == .paused { r.record(); state = .recording }
+    }
+
+    private func begin() {
+        try? FileManager.default.createDirectory(at: VoiceRecorder.folder, withIntermediateDirectories: true)
+        let url = VoiceRecorder.folder.appendingPathComponent(VoiceRecorder.fileName(Date()))
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000]
+        guard let r = MicAccess.recorder(url: url, settings: settings) else { return }
+        recorder = r
+        lastFile = url
+        elapsed = 0
+        levels = []
+        state = .recording
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self, let r = self.recorder else { return }
+            self.elapsed = r.currentTime
+            if self.state == .recording {
+                r.updateMeters()
+                self.levels = SystemWidgets.pushed(self.levels, AudioLogic.meterLevel(db: r.averagePower(forChannel: 0)), limit: VoiceRecorder.bars)
+            }
+        }
+    }
+
+    private func stop() {
+        timer?.invalidate(); timer = nil
+        recorder?.stop(); recorder = nil
+        state = .idle
+        elapsed = 0
+        levels = []
+    }
+
+    func showFolder() {
+        try? FileManager.default.createDirectory(at: VoiceRecorder.folder, withIntermediateDirectories: true)
+        if let f = lastFile, FileManager.default.fileExists(atPath: f.path) { NSWorkspace.shared.activateFileViewerSelecting([f]) } else { NSWorkspace.shared.open(VoiceRecorder.folder) }
     }
 }

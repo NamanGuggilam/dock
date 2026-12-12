@@ -1,18 +1,21 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Utility and creator widgets: web search, file search, emoji, screenshots, colour picker, converter,
 /// recent downloads and text tools.
 enum UtilityWidgets {
     static let defs: [WidgetDef] = [
-        WidgetDef("webSearch", "Search the web", "Utilities", "magnifyingglass", span: 4) { compact in WebSearchTile(compact: compact) },
-        WidgetDef("fileSearch", "Find files", "Apps & Files", "folder.badge.magnifyingglass", span: 4) { compact in FileSearchTile(compact: compact) },
-        WidgetDef("emoji", "Emoji", "Utilities", "face.smiling", span: 3) { compact in EmojiTile(compact: compact) },
-        WidgetDef("screenshot", "Screenshots", "Utilities", "camera.viewfinder", span: 2.6) { compact in ScreenshotTile(compact: compact) },
+        WidgetDef("webSearch", "Search the web", "Utilities", "magnifyingglass", span: 3.4) { compact in WebSearchTile(compact: compact) },
+        WidgetDef("fileSearch", "Find files", "Apps & Files", "folder.badge.magnifyingglass", span: 3.4) { compact in FileSearchTile(compact: compact) },
+        WidgetDef("emoji", "Emoji", "Utilities", "face.smiling", span: 2.4) { compact in EmojiTile(compact: compact) },
+        WidgetDef("screenshot", "Screenshots", "Utilities", "camera.viewfinder", span: 2.4) { compact in ScreenshotTile(compact: compact) },
         WidgetDef("colorPicker", "Colour picker", "Utilities", "eyedropper", span: 1.6) { compact in ColorPickerTile(compact: compact) },
         WidgetDef("converter", "Converter", "Utilities", "arrow.left.arrow.right", span: 3) { compact in ConverterTile(compact: compact) },
         WidgetDef("recentDownloads", "Recent downloads", "Apps & Files", "arrow.down.circle") { _ in RecentDownloadsTile() },
         WidgetDef("textTools", "Text tools", "Utilities", "textformat") { _ in TextToolsTile() },
+        WidgetDef("clipboardHistory", "Clipboard history", "Utilities", "clock.arrow.circlepath") { _ in ClipboardHistoryTile() },
+        WidgetDef("voiceRecorder", "Voice recorder", "Media", "mic.circle", span: 2.8) { compact in VoiceRecorderTile(compact: compact) },
     ]
 
     /// Checks of this group's pure logic, run by `Ledge --self-test`: (what is checked, whether it holds).
@@ -81,6 +84,8 @@ enum UtilityWidgets {
         add("text: tidy trims and collapses spaces, keeps lines", UtilityLogic.transform("  a   b \t c  \n  d    e ", .tidy) == "a b c\nd e")
         add("text: counts", UtilityLogic.counts("one two\nthree  four") == (words: 4, characters: 19))
         add("text: counts of nothing", UtilityLogic.counts("") == (words: 0, characters: 0))
+        add("emoji: the default set is nine, the tenth cell is the plus", EmojiFavourites.standard.count == 9 && Set(EmojiFavourites.standard).count == 9)
+        add("emoji: a saved list of ten keeps its first nine", EmojiFavourites.normalised(Array(repeating: "x", count: 10)).count == 9 && EmojiFavourites.normalised(["a"]) == EmojiFavourites.standard)
         return r
     }
 }
@@ -268,29 +273,44 @@ enum UtilityLogic {
 
 // MARK: - Shared pieces
 
-/// A rounded text field with a leading symbol and an optional trailing button, for the search tiles.
+/// A text field with a leading symbol and a round grey arrow button, for the search tiles. In a tile it sits on the
+/// tile itself (`boxed` false); in a popover it gets a soft box of its own.
 private struct UtilField: View {
     let placeholder: String
     let symbol: String
     @Binding var text: String
     var busy = false
+    var size: CGFloat = 13
+    var boxed = true
     var focus: FocusState<Bool>.Binding
     var submit: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+        HStack(spacing: size * 0.7) {
+            Image(systemName: symbol).font(.system(size: size * 1.1, weight: .semibold)).foregroundStyle(Hue.secondary)
             TextField(placeholder, text: $text)
-                .textFieldStyle(.plain).font(.system(size: 13)).focused(focus).onSubmit(submit)
+                .textFieldStyle(.plain).font(.system(size: size * 1.3, weight: .medium)).focused(focus).onSubmit(submit)
             if busy {
                 ProgressView().controlSize(.small).scaleEffect(0.7)
             } else {
-                Button(action: submit) { Image(systemName: "arrow.right.circle.fill").font(.system(size: 17)).foregroundStyle(text.isEmpty ? Color.secondary : Color.accentColor) }
+                Button(action: submit) { GreyRoundIcon(symbol: "arrow.right", size: size * 2.0).opacity(text.trimmingCharacters(in: .whitespaces).isEmpty ? 0.75 : 1) }
                     .buttonStyle(.plain).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).help("Go")
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.horizontal, boxed ? 10 : 0).padding(.vertical, boxed ? 7 : 0)
+        .background(boxed ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
+/// A field filling a wide tile: sized from the tile's height.
+private struct TileField<Field: View>: View {
+    @ViewBuilder var field: (_ size: CGFloat) -> Field
+    var body: some View {
+        TileBox {
+            GeometryReader { g in
+                field(g.size.height * 0.135).padding(.horizontal, g.size.height * 0.16).frame(width: g.size.width, height: g.size.height)
+            }
+        }
     }
 }
 
@@ -342,20 +362,22 @@ struct WebSearchTile: View {
                 WebSearchField(onDone: close).frame(width: 300).padding(12)
             }
         } else {
-            TileBox { WebSearchField(onDone: {}).padding(.horizontal, 8) }
+            TileField { size in WebSearchField(onDone: {}, size: size, boxed: false) }
         }
     }
 }
 
 private struct WebSearchField: View {
     var onDone: () -> Void
+    var size: CGFloat = 13
+    var boxed = true
     @ViewState private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        UtilField(placeholder: "Search web…", symbol: "magnifyingglass", text: $text, focus: $focused, submit: go)
+        UtilField(placeholder: "Search web…", symbol: "magnifyingglass", text: $text, size: size, boxed: boxed, focus: $focused, submit: go)
             .help("Type words to search the web, or an address like github.com to open it. Return opens your browser.")
-            .onAppear { focused = true }
+            .onAppear { if boxed { focused = true } }
     }
 
     private func go() {
@@ -429,9 +451,9 @@ struct FileSearchTile: View {
     var body: some View {
         Group {
             if compact {
-                TileBox(active: open) { Image(systemName: "folder.badge.magnifyingglass").font(.system(size: 19)) }.popTap($open)
+                TileBox(active: open) { Image(systemName: "folder.fill").font(.system(size: 19)).foregroundStyle(Hue.secondary) }.popTap($open)
             } else {
-                TileBox { field.padding(.horizontal, 8) }
+                TileField { size in tileField(size) }
             }
         }
         .help("Find files by name in your home folder")
@@ -439,7 +461,11 @@ struct FileSearchTile: View {
     }
 
     private var field: some View {
-        UtilField(placeholder: "Find files…", symbol: "doc.text.magnifyingglass", text: $text, busy: finder.running, focus: $focused, submit: go)
+        UtilField(placeholder: "Find files…", symbol: "folder.fill", text: $text, busy: finder.running, focus: $focused, submit: go)
+    }
+
+    private func tileField(_ size: CGFloat) -> some View {
+        UtilField(placeholder: "Find files…", symbol: "folder.fill", text: $text, busy: finder.running, size: size, boxed: false, focus: $focused, submit: go)
     }
 
     private var popover: some View {
@@ -468,13 +494,16 @@ struct FileSearchTile: View {
 final class EmojiFavourites: ObservableObject {
     static let shared = EmojiFavourites()
     static let key = "util.emoji"
-    static let standard = ["😀", "😂", "🥹", "😍", "😎", "👍", "🙏", "🎉", "🔥", "❤️"]
+    /// Nine favourites: the tenth cell of the two rows of five is the plus.
+    static let standard = ["😂", "✨", "✅", "🔥", "🥹", "🙏", "💡", "🚀", "❤️"]
     @Published var list: [String]
 
     init() {
-        let saved = UserDefaults.standard.stringArray(forKey: EmojiFavourites.key) ?? []
-        list = saved.count == 10 ? saved : EmojiFavourites.standard
+        list = EmojiFavourites.normalised(UserDefaults.standard.stringArray(forKey: EmojiFavourites.key) ?? [])
     }
+
+    /// A saved list as the tile wants it: nine long (an older save of ten keeps its first nine), else the standard set.
+    static func normalised(_ saved: [String]) -> [String] { saved.count >= 9 ? Array(saved.prefix(9)) : standard }
 
     func replace(_ i: Int, with emoji: String) {
         guard list.indices.contains(i) else { return }
@@ -492,27 +521,31 @@ struct EmojiTile: View {
 
     var body: some View {
         if compact {
-            TileBox(active: open) { Text(favourites.list.first ?? "😀").font(.system(size: 24)) }
+            TileBox(active: open) { Text(favourites.list.first ?? "😂").font(.system(size: 24)) }
                 .popTap($open)
                 .help("Emoji: click one to copy it")
                 .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { grid(cell: 34).padding(12) }
         } else {
-            TileBox { grid(cell: 24).padding(.horizontal, 6) }
+            TileBox {
+                GeometryReader { g in
+                    let cell = min(g.size.width / 5.4, g.size.height / 2.3)
+                    grid(cell: cell).frame(width: g.size.width, height: g.size.height)
+                }
+            }
         }
     }
 
-    /// Two rows of five, and a plus that opens the system emoji picker.
+    /// Two rows of five: nine emoji, and a plus that opens the system emoji picker.
     private func grid(cell: CGFloat) -> some View {
-        HStack(spacing: 2) {
-            VStack(spacing: 2) {
-                ForEach(0..<2, id: \.self) { row in
-                    HStack(spacing: 2) { ForEach(0..<5, id: \.self) { slot(row * 5 + $0, cell: cell) } }
+        VStack(spacing: cell * 0.04) {
+            HStack(spacing: cell * 0.04) { ForEach(0..<5, id: \.self) { slot($0, cell: cell) } }
+            HStack(spacing: cell * 0.04) {
+                ForEach(5..<9, id: \.self) { slot($0, cell: cell) }
+                Button { NSApp.orderFrontCharacterPalette(nil) } label: {
+                    Image(systemName: "plus").font(.system(size: cell * 0.42, weight: .medium)).foregroundStyle(Hue.secondary).frame(width: cell, height: cell).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).help("Open the emoji picker. Pick one there and it goes into the app you are typing in.")
             }
-            Button { NSApp.orderFrontCharacterPalette(nil) } label: {
-                Image(systemName: "plus").font(.system(size: cell * 0.5, weight: .semibold)).foregroundStyle(.secondary).frame(width: cell * 0.8, height: cell * 2 + 2)
-            }
-            .buttonStyle(.plain).help("Open the emoji picker. Pick one there and it goes into the app you are typing in.")
         }
     }
 
@@ -525,7 +558,7 @@ struct EmojiTile: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if flash == i { flash = nil } }
         } label: {
             ZStack {
-                Text(emoji).font(.system(size: cell * 0.66)).opacity(copied ? 0.25 : 1)
+                Text(emoji).font(.system(size: cell * 0.7)).opacity(copied ? 0.25 : 1)
                 if copied { Image(systemName: "checkmark").font(.system(size: cell * 0.45, weight: .bold)).foregroundStyle(.green) }
             }
             .frame(width: cell, height: cell)
@@ -552,24 +585,30 @@ struct ScreenshotTile: View {
             TileBox(active: open) { Image(systemName: "camera.viewfinder").font(.system(size: 20)) }
                 .popTap($open)
                 .help("Screenshots")
-                .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { buttons.padding(12) }
+                .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) { buttons.frame(width: 190, height: 56).padding(12) }
         } else {
             TileBox { buttons }
         }
     }
 
     private var buttons: some View {
-        HStack(spacing: 8) {
-            round("rectangle.dashed", "Capture an area. Hold Option to save to the Desktop instead of the clipboard.", .area)
-            round("macwindow", "Capture a window. Hold Option to save to the Desktop instead of the clipboard.", .window)
-            round("display", "Capture the whole screen. Hold Option to save to the Desktop instead of the clipboard.", .screen)
+        GeometryReader { g in
+            let d = min(g.size.height * 0.62, 48 * max(1, g.size.height / 60))
+            HStack(spacing: d * 0.16) {
+                round("macwindow.on.rectangle", Hue.blue, "Capture a window. Hold Option to save to the Desktop instead of the clipboard.", .window, d)
+                round("crop", Hue.green, "Capture an area. Hold Option to save to the Desktop instead of the clipboard.", .area, d)
+                round("rectangle.inset.filled", Hue.purple, "Capture the whole screen. Hold Option to save to the Desktop instead of the clipboard.", .screen, d)
+            }
+            .frame(width: g.size.width, height: g.size.height)
         }
     }
 
-    private func round(_ symbol: String, _ help: String, _ mode: UtilityLogic.Capture) -> some View {
+    private func round(_ symbol: String, _ tint: Color, _ help: String, _ mode: UtilityLogic.Capture, _ d: CGFloat) -> some View {
         Button { capture(mode) } label: {
-            Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36)
-                .background(Color.primary.opacity(0.1), in: Circle())
+            Image(systemName: symbol).font(.system(size: d * 0.36, weight: .medium)).foregroundStyle(tint).frame(width: d, height: d)
+                .background(Circle().fill(tint.opacity(0.14)))
+                .overlay(Circle().strokeBorder(tint.opacity(0.35), lineWidth: 1))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain).help(help)
     }
@@ -758,9 +797,9 @@ struct RecentDownloadsTile: View {
 
     var body: some View {
         TileBox(active: open) {
-            VStack(spacing: 1) {
-                Image(systemName: "arrow.down.circle").font(.system(size: 19))
-                Text("\(model.todayCount)").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.secondary)
+            GeometryReader { g in
+                GreyRoundIcon(symbol: "arrow.down", size: min(g.size.width, g.size.height) * 0.38)
+                    .frame(width: g.size.width, height: g.size.height)
             }
         }
         .popTap($open) { model.refresh() }
@@ -819,5 +858,126 @@ struct TextToolsTile: View {
         guard let s = NSPasteboard.general.string(forType: .string), !s.isEmpty else { message = "There is no text on the clipboard"; return }
         let n = UtilityLogic.counts(s)
         message = "\(n.words) word\(n.words == 1 ? "" : "s"), \(n.characters) character\(n.characters == 1 ? "" : "s")"
+    }
+}
+
+// MARK: - 9. Clipboard history
+
+/// A button that opens the clipboard history (the same list as the Clipboard widget keeps).
+struct ClipboardHistoryTile: View {
+    @Environment(\.dockEdge) var dockEdge
+    @ObservedObject var clips = ClipboardHistory.shared
+    @ViewState private var open = false
+
+    var body: some View {
+        TileBox(active: open) {
+            GeometryReader { g in
+                Image(systemName: "clock.arrow.circlepath").font(.system(size: min(g.size.width, g.size.height) * 0.36, weight: .medium)).foregroundStyle(Hue.text.opacity(0.85))
+                    .frame(width: g.size.width, height: g.size.height)
+            }
+        }
+        .popTap($open)
+        .help("Clipboard history: the last \(ClipboardHistory.limit) things you copied")
+        .popover(isPresented: $open, arrowEdge: dockEdge.popoverEdge) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Clipboard history").font(.headline)
+                    Spacer()
+                    Button("Clear") { clips.clear() }.disabled(clips.items.isEmpty)
+                }
+                if clips.items.isEmpty {
+                    Text("Text you copy shows up here. It is kept in memory only and is gone when Ledge quits.").font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(clips.items, id: \.self) { s in
+                            Button {
+                                clips.copy(s)
+                                open = false
+                            } label: {
+                                Text(s.trimmingCharacters(in: .whitespacesAndNewlines)).lineLimit(2).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 5).padding(.horizontal, 8).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                            .buttonStyle(.plain).help("Click to copy it again")
+                        }
+                    }
+                }
+                .frame(maxHeight: 320)
+            }
+            .padding(12).frame(width: 300)
+        }
+    }
+}
+
+// MARK: - 10. Voice recorder
+
+/// Timer, live red waveform, pause, and a red round button: record (idle) or stop (recording). Files go to
+/// ~/Documents/Recordings as .m4a. The microphone is asked for on the first click only.
+struct VoiceRecorderTile: View {
+    let compact: Bool
+    @ObservedObject var rec = VoiceRecorder.shared
+
+    private var recording: Bool { rec.state != .idle }
+
+    var body: some View {
+        TileBox {
+            GeometryReader { g in
+                let h = g.size.height
+                Group {
+                    if compact {
+                        VStack(spacing: h * 0.06) {
+                            Text(AudioLogic.timerText(rec.elapsed)).font(.system(size: h * 0.2, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(Hue.text).minimumScaleFactor(0.6).lineLimit(1)
+                            mainButton(h * 0.4)
+                        }
+                    } else {
+                        HStack(spacing: h * 0.07) {
+                            Text(AudioLogic.timerText(rec.elapsed)).font(.system(size: h * 0.33, weight: .bold, design: .rounded)).monospacedDigit()
+                                .foregroundStyle(recording ? Hue.text : Hue.text.opacity(0.7)).minimumScaleFactor(0.6).lineLimit(1)
+                            wave(h).frame(maxWidth: .infinity)
+                            if recording {
+                                Button { rec.pauseOrResume() } label: {
+                                    Image(systemName: rec.state == .paused ? "play.fill" : "pause.fill").font(.system(size: h * 0.12, weight: .bold)).foregroundStyle(Hue.text.opacity(0.7))
+                                        .frame(width: h * 0.27, height: h * 0.27).background(Circle().fill(Color.primary.opacity(0.14))).contentShape(Circle())
+                                }
+                                .buttonStyle(.plain).help(rec.state == .paused ? "Resume recording" : "Pause recording")
+                            }
+                            mainButton(h * 0.5)
+                        }
+                        .padding(.horizontal, h * 0.14)
+                    }
+                }
+                .frame(width: g.size.width, height: g.size.height)
+            }
+        }
+        .contextMenu { Button("Show recordings in Finder") { rec.showFolder() } }
+        .help(recording ? "Recording: click the red button to stop and save" : "Voice recorder: click the red button to record to Documents/Recordings (macOS asks for the microphone the first time)")
+    }
+
+    private func mainButton(_ d: CGFloat) -> some View {
+        Button { rec.startOrStop() } label: {
+            ZStack {
+                Circle().fill(Hue.red)
+                if recording {
+                    RoundedRectangle(cornerRadius: d * 0.07, style: .continuous).fill(Color.white.opacity(0.9)).frame(width: d * 0.34, height: d * 0.34)
+                } else {
+                    Circle().fill(Color.white.opacity(0.9)).frame(width: d * 0.3, height: d * 0.3)
+                }
+            }
+            .frame(width: d, height: d).contentShape(Circle())
+        }
+        .buttonStyle(.plain).help(recording ? "Stop and save" : "Start recording")
+    }
+
+    /// Thin red bars, newest on the right, centred on a line. Quiet while idle or paused.
+    private func wave(_ h: CGFloat) -> some View {
+        let n = VoiceRecorder.bars
+        let padded = Array(repeating: 0.0, count: max(0, n - rec.levels.count)) + rec.levels
+        return HStack(spacing: h * 0.018) {
+            ForEach(0..<padded.count, id: \.self) { i in
+                Capsule().fill(Hue.red.opacity(recording ? 1 : 0.45)).frame(width: max(1.2, h * 0.02), height: h * (0.05 + 0.4 * CGFloat(padded[i])))
+            }
+        }
+        .frame(height: h * 0.5)
+        .animation(.linear(duration: 0.1), value: rec.levels)
     }
 }
