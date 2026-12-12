@@ -41,6 +41,12 @@ Drag it anywhere and it reopens there.
   of your Claude account. Claude can read, search and save a Gmail draft. It is not given the tools that send,
   delete, label, share or change anything. Google Keep has no connector: the bar can only open it.
 
+- Ask about what is in front: Shift-Command-Space reads the text you have selected (or else the document or page
+  in the front window) and opens the bar to ask about it, with Summarize, Explain and Key points one click away.
+  It is read only when you press the shortcut and sent to Claude only when you ask.
+- Morning brief: type `brief` (or use the Morning Brief action or dock widget) for the weather, research answers
+  that finished overnight, today's calendar and the mail that needs a reply.
+
 ## Launcher
 Every app on the Mac, full screen over blurred glass: the Apps button, All Apps, or Option-Space. Type
 to search (initials work: "gc" finds Google Chrome), type a sum to get its answer, arrows and Return to open, Esc to

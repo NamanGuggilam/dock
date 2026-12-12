@@ -50,6 +50,7 @@ enum CoreWidgets {
         WidgetDef("calculator", "Calculator", "Utilities", "plus.forwardslash.minus") { _ in CalculatorTile() },
         WidgetDef("zen", "Zen", "Ledge", "leaf") { _ in ZenTile() },
         WidgetDef("research", "Research (answers from Claude)", "Ledge", "sparkles") { _ in ResearchTile() },
+        WidgetDef("brief", "Morning brief", "Ledge", "sun.max") { _ in BriefTile() },
         WidgetDef("settings", "Dock Manager button", "Ledge", "gearshape") { _ in SettingsTile() },
     ]
 }

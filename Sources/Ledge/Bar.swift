@@ -48,6 +48,7 @@ struct BarAction: Identifiable, Equatable {
 enum BarActions {
     static let builtIn: [BarAction] = {
         var a: [BarAction] = [
+            BarAction(id: "brief", title: "Morning Brief", symbol: "sun.max", words: "day today daily", run: .ask("morning brief")),
             BarAction(id: "zen", title: "Start Zen", symbol: "leaf", words: "focus", run: .perform(.zen(task: ""))),
             BarAction(id: "zenoff", title: "End Zen", symbol: "leaf", words: "focus stop", run: .perform(.zenOff)),
             BarAction(id: "playpause", title: "Play or Pause", symbol: "playpause", words: "music song", run: .special("playpause")),
@@ -266,6 +267,10 @@ final class BarModel: ObservableObject {
     @Published private(set) var failed = false
     /// How each thing done for the last answer went.
     @Published private(set) var outcomes: [String] = []
+    /// What is in front of you, when the bar was opened to ask about it (Shift-Command-Space).
+    @Published var context: ScreenContext?
+    /// Shown when it was opened that way and there was nothing to read.
+    @Published private(set) var contextNote = ""
     /// Changes each time the bar opens, so the field takes the typing again.
     @Published private(set) var session = 0
 
@@ -344,10 +349,13 @@ final class BarModel: ObservableObject {
     }
 
     /// The bar is opening: a conversation from the last minute is kept, anything older starts again.
-    func opened(mode: BarMode = .all) {
+    func opened(mode: BarMode = .all, context: ScreenContext? = nil, note: String = "") {
         apps = AppCatalog.scan()
         BarActions.shortcuts { [weak self] in self?.shortcuts = $0 }
-        if !asking && Date().timeIntervalSince(lastActive) > 60 { endConversation() }
+        // Something new to ask about starts a new conversation.
+        if context != nil || (!asking && Date().timeIntervalSince(lastActive) > 60) { endConversation() }
+        self.context = context
+        contextNote = note
         query = ""
         self.mode = mode
         selection = 0
@@ -407,7 +415,8 @@ final class BarModel: ObservableObject {
         failed = false
         outcomes = []
         lastActive = Date()
-        if let local = LocalCommands.parse(question, apps: apps.map(\.name)) {
+        let about = context
+        if about == nil, let local = LocalCommands.parse(question, apps: apps.map(\.name)) {
             answered(question, local.say)
             perform(local.actions)
             return
@@ -416,7 +425,8 @@ final class BarModel: ObservableObject {
             failed = true
             return
         }
-        if let request = LauncherModel.researchRequest(question) {
+        if about == nil, Brief.matches(question) { return brief() }
+        if about == nil, let request = LauncherModel.researchRequest(question) {
             let folders = Store.shared.config.researchFolders.filter { FileManager.default.fileExists(atPath: $0) }
             if let folder = folders.first {
                 Research.shared.start(request, folder: folder)
@@ -439,9 +449,9 @@ final class BarModel: ObservableObject {
                 if let answer, !answer.isEmpty { self.answered(question, answer) } else { self.failed = true }
             }
         }
-        if Google.looksLike(question) { return google(question) }
-        status = "Thinking…"
-        Assistant.ask(question, apps: apps, history: earlier) { [weak self] reply in
+        if about == nil, Google.looksLike(question) { return google(question) }
+        status = about == nil ? "Thinking…" : "Reading \(about!.what)…"
+        Assistant.ask(question, apps: apps, history: earlier, context: about) { [weak self] reply in
             guard let self, self.askToken == mine else { return }
             guard let reply else {
                 self.asking = false
@@ -452,6 +462,25 @@ final class BarModel: ObservableObject {
             self.asking = false
             self.answered(question, reply.say)
             self.perform(reply.actions)
+        }
+    }
+
+    /// The morning brief: what Ledge knows by itself first, then today's calendar and the mail that needs you.
+    func brief() {
+        guard !asking else { return }
+        askToken += 1
+        let mine = askToken
+        asking = true
+        failed = false
+        outcomes = []
+        pending = "Morning brief"
+        status = "Putting your day together…"
+        let local = Brief.localNow()
+        Google.run(Brief.task, lines: 18) { [weak self] answer in
+            guard let self, self.askToken == mine else { return }
+            self.asking = false
+            let google = answer.flatMap { $0.isEmpty ? nil : $0 } ?? "Your Google account did not answer, so the calendar and mail are missing. Try again in a moment."
+            self.answered("Morning brief", (local + [google]).joined(separator: "\n\n"))
         }
     }
 
@@ -550,7 +579,17 @@ final class Bar: NSObject, NSWindowDelegate {
         return NSPoint(x: main.midX - width / 2, y: main.maxY - main.height * 0.24)
     }
 
-    func open(mode: BarMode = .all) {
+    /// Shift-Command-Space: read what is in front first (while that app still has the keyboard), then open the
+    /// bar to ask about it.
+    func openAbout() {
+        if isOpen { return close() }
+        ScreenReader.capture { [weak self] context in
+            let note = context != nil ? "" : AXIsProcessTrusted() ? "Nothing to read in front. Select some text first, then press Shift-Command-Space." : "Ledge needs the Accessibility permission to read what is in front (System Settings, Privacy & Security, Accessibility)."
+            self?.open(context: context, note: note)
+        }
+    }
+
+    func open(mode: BarMode = .all, context: ScreenContext? = nil, note: String = "") {
         guard let screen = NSScreen.main else { return }
         Launcher.shared.close()
         if panel == nil {
@@ -566,7 +605,7 @@ final class Bar: NSObject, NSWindowDelegate {
             p.contentView = NSHostingView(rootView: BarView(close: { [weak self] in self?.close() }).environmentObject(Store.shared))
             panel = p
         }
-        model.opened(mode: mode)
+        model.opened(mode: mode, context: context, note: note)
         let at = Bar.topLeft(saved: UserDefaults.standard.array(forKey: Bar.placeKey) as? [Double], screens: NSScreen.screens.map(\.frame), main: screen.frame)
         closing = true  // placing it is not you dragging it
         panel?.setFrameTopLeftPoint(at)
@@ -692,6 +731,9 @@ struct BarView: View {
         let items = model.items
         VStack(spacing: 10) {
             field
+            if let c = model.context { about(c) } else if !model.contextNote.isEmpty && !model.conversation && model.query.isEmpty {
+                Text(model.contextNote).font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(14).modifier(Glassy(radius: 18))
+            }
             if model.conversation {
                 answer
             } else if !items.isEmpty {
@@ -704,6 +746,24 @@ struct BarView: View {
         .frame(width: Bar.width, height: Bar.height, alignment: .top)
         .onAppear { typing = true }
         .onChange(of: model.session) { _, _ in typing = true }
+    }
+
+    /// What the question will be about, with the usual things to ask one click away.
+    private func about(_ c: ScreenContext) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "text.viewfinder").foregroundStyle(BarView.claude)
+            Text(c.label).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            if !model.asking {
+                ForEach(["Summarize", "Explain", "Key points"], id: \.self) { ask in
+                    Button(ask) { model.ask(ask == "Key points" ? "Give me the key points" : ask + " this") }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).padding(.vertical, 4).background(Color.primary.opacity(0.1), in: Capsule())
+                }
+            }
+            Button { model.context = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Ask without it")
+        }
+        .padding(.horizontal, 14).frame(height: 40)
+        .modifier(Glassy(radius: 20))
     }
 
     private var empty: String {
@@ -722,7 +782,7 @@ struct BarView: View {
                 Label(model.mode.name, systemImage: model.mode.symbol).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.primary.opacity(0.12), in: Capsule())
             }
-            TextField(model.conversation ? "Ask a follow-up" : model.mode.placeholder, text: $model.query).textFieldStyle(.plain).font(.system(size: 21)).focused($typing)
+            TextField(model.conversation ? "Ask a follow-up" : model.context != nil ? "Ask about this" : model.mode.placeholder, text: $model.query).textFieldStyle(.plain).font(.system(size: 21)).focused($typing)
             if model.asking {
                 ProgressView().controlSize(.small)
             } else if !model.query.isEmpty && Assistant.available && (model.mode == .all || model.conversation) {

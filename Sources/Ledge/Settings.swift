@@ -335,7 +335,7 @@ struct GeneralSettings: View {
             }
             Section("Launcher") {
                 Toggle("Command-Space opens the Claude bar", isOn: Binding(get: { store.config.commandSpace }, set: { store.setCommandSpace($0) }))
-                Text("That shortcut is Spotlight's, so Spotlight's is switched off while this is on, and comes back when you turn it off or quit Ledge. In the bar, Command-1 to Command-4 are Apps, Files, Actions and Clipboard. Option-Space opens the full-screen grid of apps.").font(.caption).foregroundStyle(.secondary)
+                Text("That shortcut is Spotlight's, so Spotlight's is switched off while this is on, and comes back when you turn it off or quit Ledge. Shift-Command-Space asks about what is in front of you (the selected text, or the document or page). In the bar, Command-1 to Command-4 are Apps, Files, Actions and Clipboard. Option-Space opens the full-screen grid of apps.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Research folders") {
                 ForEach(store.config.researchFolders, id: \.self) { f in

@@ -308,6 +308,7 @@ final class Launcher {
     }
 
     private var commandKey: EventHotKeyRef?
+    private var aboutKey: EventHotKeyRef?
     private var handlerInstalled = false
 
     /// Option-Space opens this grid from anywhere; Command-Space, when asked, opens the Claude bar (Carbon hot
@@ -319,15 +320,28 @@ final class Launcher {
             InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
                 var key = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
-                let bar = key.id == 2
-                DispatchQueue.main.async { if bar { Bar.shared.toggle() } else { Launcher.shared.toggle() } }
+                let which = key.id
+                DispatchQueue.main.async {
+                    switch which {
+                    case 2: Bar.shared.toggle()
+                    case 3: Bar.shared.openAbout()
+                    default: Launcher.shared.toggle()
+                    }
+                }
                 return noErr
             }, 1, &spec, nil, nil)
             RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: OSType(0x4C444745), id: 1), GetApplicationEventTarget(), 0, &hotKey)  // 'LDGE'
         }
         if let commandKey { UnregisterEventHotKey(commandKey) }
+        if let aboutKey { UnregisterEventHotKey(aboutKey) }
         commandKey = nil
-        if commandSpace { RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey), EventHotKeyID(signature: OSType(0x4C444745), id: 2), GetApplicationEventTarget(), 0, &commandKey) }
+        aboutKey = nil
+        if commandSpace {
+            RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey), EventHotKeyID(signature: OSType(0x4C444745), id: 2), GetApplicationEventTarget(), 0, &commandKey)
+            // Shift-Command-Space: ask about what is in front (macOS 27's "ask Siri about the active window").
+            let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: OSType(0x4C444745), id: 3), GetApplicationEventTarget(), 0, &aboutKey)
+            if status != noErr { NSLog("Ledge: Shift-Command-Space could not be registered (\(status))") }
+        }
     }
 }
 
