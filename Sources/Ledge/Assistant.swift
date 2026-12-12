@@ -424,8 +424,13 @@ enum ClaudeTool {
         return p
     }
 
+    /// Tools Claude is never to use from Ledge, whatever else is allowed: anything that sends mail.
+    static let never = ["send_message", "forward", "reply"].flatMap { t in ["mcp__claude_ai_Gmail__", "mcp__claude_ai_Gmail_1b403dbf__"].map { $0 + t } }
+
     static func arguments(prompt: String, model: String?, tools: [String]) -> [String] {
-        var a = ["-p", prompt]
+        // "default" permission mode: a tool that is not in `tools` is refused. (The tool's own settings on this
+        // Mac use a mode that lets unlisted tools through, which would make the list below mean nothing.)
+        var a = ["-p", prompt, "--permission-mode", "default", "--disallowedTools", never.joined(separator: ",")]
         if let model { a += ["--model", model] }
         if !tools.isEmpty { a += ["--allowedTools", tools.joined(separator: ",")] }
         return a

@@ -106,6 +106,11 @@ if args.contains("--self-test") {
         return Organizer.agendaLines([("Study group", at(12, 16), at(12, 17), false), ("Holiday", at(11, 0), at(12, 0), true)], calendar: cal, locale: Locale(identifier: "en_US")) == ["Fri 11 Dec, all day: Holiday", "Sat 12 Dec, 4:00 PM-5:00 PM: Study group"]
             && Google.prompt("what is on today", calendar: "Sat 12 Dec, all day: X").contains("Sat 12 Dec, all day: X") && Google.prompt("x").contains("could not be read")
     }())
+    check("claude tool: only the listed tools are allowed, and sending mail is always refused", { () -> Bool in
+        let a = ClaudeTool.arguments(prompt: "x", model: "haiku", tools: ["Read"])
+        let i = a.firstIndex(of: "--permission-mode"), d = a.firstIndex(of: "--disallowedTools")
+        return i != nil && a[i! + 1] == "default" && d != nil && a[d! + 1].contains("mcp__claude_ai_Gmail__send_message") && a[d! + 1].contains("mcp__claude_ai_Gmail_1b403dbf__send_message") && a.contains("--allowedTools") && !ClaudeTool.arguments(prompt: "x", model: nil, tools: []).contains("--allowedTools")
+    }())
     check("google: the quick model can hand a request over, and a follow-up carries the earlier turns", { () -> Bool in
         let r = Assistant.parse("{\"say\":\"Checking.\",\"actions\":[{\"type\":\"google\",\"task\":\"List today's unread email\"}]}", apps: [])
         let h = [Assistant.Turn(asked: "what is on my calendar today", answered: "Physics at 4.")]
