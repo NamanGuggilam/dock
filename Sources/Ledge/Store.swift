@@ -122,7 +122,7 @@ struct Dock: Codable, Identifiable, Equatable {
 struct Config: Codable {
     /// 3: several docks, each with its own items and look. 4: the two floating starter docks are gone (owner did not
     /// want them); more docks are added by hand in the Dock Manager.
-    var version = 5
+    var version = 6
     var docks: [Dock] = []
     /// Favourite apps (the Apps button and the launcher show them first).
     var favourites: [String] = []
@@ -220,6 +220,12 @@ enum ConfigCodec {
         if (obj["version"] as? Int ?? 3) < 5 {
             for i in c.docks.indices { c.docks[i].items = ConfigCodec.joinClockAndWeather(c.docks[i].items) }
             c.version = 5
+        }
+        if (obj["version"] as? Int ?? 3) < 6 {
+            // The Claude bar has the clipboard and opens the dock's settings, and the shelf was not earning its
+            // place: those three tiles leave the main dock (they are still in the widget list).
+            for i in c.docks.indices where c.docks[i].main { c.docks[i].items.removeAll { $0.kind == .widget && ["clipboard", "shelf", "settings"].contains($0.value) } }
+            c.version = 6
         }
         return c
     }

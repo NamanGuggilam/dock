@@ -2,25 +2,29 @@ import AppKit
 import SwiftUI
 
 /// The Dock Manager window: the docks on the left, the chosen dock's Items, Style, Position and Behaviour on the
-/// right, and Ledge's own settings under "General". (The gear tile, or right-click a dock.)
+/// right, and Ledge's own settings under "General". (Command-Space then "dock settings", or right-click a dock.)
 final class SettingsWindow {
     static let shared = SettingsWindow()
     private var window: NSWindow?
     let model = ManagerModel()
 
     func show(dock: UUID? = nil) {
-        if let dock { model.selection = dock }
+        // Open on a dock's Items (the main dock unless one was named), not on General: that is where the tiles
+        // are added, removed and reordered.
+        if let dock { model.selection = dock } else if window == nil || window?.isVisible == false { model.selection = Store.shared.mainDock?.id }
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Ledge Dock Manager"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: ManagerView(model: model).environmentObject(Store.shared))
+            // The first click in the window does what it lands on, even while another app is in front.
+            w.contentView = FirstClickHostingView(rootView: ManagerView(model: model).environmentObject(Store.shared))
             w.contentMinSize = NSSize(width: 760, height: 520)
             w.center()
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 }
 

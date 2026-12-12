@@ -60,7 +60,7 @@ enum BarActions {
             BarAction(id: "displaysleep", title: "Turn the Display Off", symbol: "moon", words: "sleep screen", run: .special("displaysleep")),
             BarAction(id: "screenshot", title: "Take a Screenshot", symbol: "camera.viewfinder", words: "capture screen", run: .special("screenshot")),
             BarAction(id: "allapps", title: "Show All Apps", symbol: "square.grid.3x3", words: "launcher launchpad grid", run: .special("allapps")),
-            BarAction(id: "manager", title: "Dock Manager", symbol: "gearshape", words: "ledge settings", run: .special("manager")),
+            BarAction(id: "manager", title: "Dock Settings", symbol: "gearshape", words: "ledge manager widgets edit customize preferences", run: .special("manager")),
             BarAction(id: "reminder", title: "New Reminder…", symbol: "checklist", words: "remind todo", run: .fill("remind me to ")),
             BarAction(id: "event", title: "New Calendar Event…", symbol: "calendar.badge.plus", run: .fill("add to my calendar ")),
             BarAction(id: "note", title: "New Note…", symbol: "note.text", run: .fill("make a note called ")),
