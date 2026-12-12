@@ -127,6 +127,17 @@ struct Dock: Codable, Identifiable, Equatable {
     /// Also show running apps that are not on it (as the Mac's Dock does).
     var showRunning = false
 
+    /// The strip of open apps along the top of the screen: nothing kept on it, only what is running, each a
+    /// click away (the first step of the owner's anchored strip, 2026-12-12). Slim, dark glass, always visible.
+    static var appsStrip: Dock {
+        var style = DockStyle.darkGlass
+        style.tile = 38
+        style.gap = 5
+        style.pad = 6
+        style.radius = 19
+        return Dock(name: "Open apps", items: [], style: style, floating: false, edge: .top, align: .center, rest: .shown, aboveWindows: true, showRunning: true)
+    }
+
     var isVertical: Bool { floating ? vertical : edge.vertical }
     var placeLabel: String { floating ? "Floating · \(vertical ? "Vertical" : "Horizontal")" : "Pinned · \(edge.label)" }
 }
@@ -328,6 +339,11 @@ final class Store: ObservableObject {
         } else {
             let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path
             config = Config.starting(favourites: ["/System/Library/CoreServices/Finder.app"] + DockControl.dockApps(), downloads: downloads)
+        }
+        // Once: the strip of open apps along the top. Removing it in the Dock Manager keeps it gone.
+        if !UserDefaults.standard.bool(forKey: "appsStripAdded") {
+            UserDefaults.standard.set(true, forKey: "appsStripAdded")
+            if !config.docks.contains(where: { $0.name == Dock.appsStrip.name }) { config.docks.append(Dock.appsStrip) }
         }
         save()
     }

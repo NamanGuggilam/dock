@@ -678,6 +678,7 @@ enum PlanWidgets {
             }()),
             ("plan: a change sent from outside is trimmed; empty or huge ones are dropped", Remote.planWords("  push an hour \n") == "push an hour" && Remote.planWords("  ") == nil && Remote.planWords(nil) == nil && Remote.planWords(String(repeating: "x", count: 700)) == nil),
             ("style: a dark dock's layer follows the strength and is never opaque", GlassBackground.darkFill(0.5) > 0.55 && GlassBackground.darkFill(1) == 0.8 && GlassBackground.darkFill(0.05) == 0.3),
+            ("apps strip: along the top, only what is running, always visible", { let d = Dock.appsStrip; return d.edge == .top && !d.floating && d.items.isEmpty && d.showRunning && d.rest == .shown && !d.main && d.style.isDark && d.style.tile < 44 }()),
             ("plan: the inbox list is read from a JSON array", DayPlan.parseWaiting(#"Sure: ["Reply to A", "", "Form due Friday"]"#) == ["Reply to A", "Form due Friday"] && DayPlan.parseWaiting("none").isEmpty),
         ]
     }

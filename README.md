@@ -167,3 +167,7 @@ Needs only the Xcode Command Line Tools.
 - SwiftUI's `@State` is a macro this toolchain cannot expand without full Xcode: views use `@ViewState`
   (`typealias ViewState = State`).
 - The app is ad-hoc signed. Settings are in UserDefaults (`com.naman.ledge`, key `config`).
+
+## Open apps strip
+
+A slim dark-glass dock along the top of the screen that holds only the apps that are running; click one to switch to it. Added once on first launch (`Dock.appsStrip`); remove or restyle it in the Dock Manager like any dock.
