@@ -29,8 +29,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSCalendarsFullAccessUsageDescription</key><string>Ledge shows your next events on the dock and adds events you ask for. Nothing leaves your Mac.</string>
   <key>NSCalendarsUsageDescription</key><string>Ledge shows your next events on the dock and adds events you ask for. Nothing leaves your Mac.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Ledge shows your reminders on the dock, ticks them off and adds ones you ask for. Nothing leaves your Mac.</string>
-  <key>NSContactsUsageDescription</key><string>Ledge looks up a person's number when you ask it to draft a message to them. Nothing leaves your Mac.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Ledge does what you ask in other apps: adds a note, switches dark mode.</string>
+  <key>NSContactsUsageDescription</key><string>Ledge shows the people you pick on the dock, starts calls and messages with them, and looks up a number when you ask it to draft a message. Nothing leaves your Mac.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Ledge does what you ask in other apps (adds a note, switches dark mode) and shows your unread mail count and latest note on the dock.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Ledge shows your microphone level and records voice notes when you click those widgets. Nothing leaves your Mac.</string>
   <key>NSRemindersUsageDescription</key><string>Ledge shows your reminders on the dock, ticks them off and adds ones you ask for. Nothing leaves your Mac.</string>
 </dict></plist>
 PLIST

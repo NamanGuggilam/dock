@@ -89,6 +89,35 @@ The leaf tile is one switch for the desktop. Click it, say what you are working 
   (`{"on": true, "task": "ACT prep", "allow": ["act.org"], "music": true}`) and the distributed notification
   `com.naman.zen.changed`. Lumen keeps only the task's tabs and sites; NotchPad keeps its working tabs.
 
+## Day plan
+
+The first time the Mac is used after 5 AM, a glass panel asks "What's the plan?". Type it however it comes out. Ledge
+adds today's calendar and what the main inbox is waiting on (read-only), and Claude (the `claude` tool, your
+own account) lays the day out: timed blocks around the events already there, a to-do list, pages to open for a block,
+and any email drafts you asked for.
+
+- Nothing changes until **Put it on my calendar**: then the blocks become calendar events (their notes start with
+  "Planned by Ledge"; a new plan replaces only those, never your own events) and drafts are made in Gmail, never sent.
+- **Change the plan** takes a sentence ("physics ran long, push everything an hour"); the calendar follows.
+- Open it any time: "Plan My Day" in the Claude bar, the "Today's plan" tile, or NotchPad's Tasks page (which shows the
+  same plan and ticks the same to-dos; the file is `~/Library/Application Support/Ledge/plan.json`, change notice
+  `com.naman.plan.changed`, and `com.naman.ledge.plan` opens the panel).
+- Switch the morning question off in Dock Settings, Day plan.
+
+## Widget catalogue
+
+Every widget from the owner's two reference pictures can be added (Dock Settings, Widgets), in the same black-tile look.
+New groups: People (contact, favourite faces), Markets (stock list, chart, detail: Yahoo's public chart data),
+Business and Developer (revenue, visitors, followers, Shopify, Resend, Dub, Claude tokens, GitHub contributions), more
+weather (hourly, conditions, four-day, place), Mail and Notes tiles, sound output, microphone level, voice recorder.
+
+- Real without set-up: stocks, GitHub contributions, Claude tokens (from this Mac's own logs), system, weather (after a
+  city is set), calendar, reminders.
+- Business tiles show "–" and "Click to set up" until you give each a number or a JSON address with a path to the value;
+  an Authorization value goes in the Keychain. No numbers are ever made up.
+- Mail, Notes, Contacts and the microphone are only asked for after you click that widget.
+- `Ledge --gallery-shot out.png [id,id] [size]` draws the catalogue (or a few widgets) offscreen.
+
 ## Minimised windows
 The Minimised tile lists every minimised window; click one to bring it back. It needs Accessibility permission
 (reading other apps' windows). Which desktop a window is on is not something macOS tells other apps.

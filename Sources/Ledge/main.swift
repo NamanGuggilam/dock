@@ -237,7 +237,7 @@ if args.contains("--self-test") {
         let list = [w(1, pid: 9, layer: 25), w(2, pid: 7), w(3, pid: 9, width: 40, height: 20), w(4, pid: 9), w(5, pid: 9)]
         return ZenDim.frontWindow(in: list, pid: 9) == 4 && ZenDim.frontWindow(in: list, pid: 3) == nil
     }())
-    for (name, ok) in PlanWidgets.selfChecks() { check(name, ok) }
+    for (name, ok) in PlanWidgets.selfChecks() + InfoWidgets.selfChecks() + DataWidgets.selfChecks() { check(name, ok) }
     check("zen: its file is in a folder of its own", Zen.file.path.hasSuffix("/Application Support/DeskZen/state.json"))
     check("zen advice: JSON is found in the reply and cleaned; anything else is nil", { () -> Bool in
         let a = ZenAdvisor.parse("Sure!\n{\"sites\": [\"https://www.Wiley.com/act\", \"act.org\", \"not a site\"], \"apps\": [\"Preview\", \"\"]}\n")
