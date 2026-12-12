@@ -696,11 +696,19 @@ struct AppsTile: View {
             VStack(alignment: .leading, spacing: 14) {
                 AppGrid(title: "Favourites", paths: favourites, empty: "Right-click any app here or in the launcher to add it.") { open = false }
                 AppGrid(title: "Most used", paths: Usage.mostUsed(usage.counts, excluding: favourites, limit: 10), empty: "Apps you use often will show up here.") { open = false }
-                Button {
-                    open = false
-                    Launcher.shared.open()
-                } label: { Label("All Apps", systemImage: "square.grid.3x3").frame(maxWidth: .infinity) }
-                    .controlSize(.large).help("Every app, full screen (Option-Space from anywhere)")
+                HStack(spacing: 8) {
+                    Button {
+                        open = false
+                        Launcher.shared.open()
+                    } label: { Label("All Apps", systemImage: "square.grid.3x3").frame(maxWidth: .infinity) }
+                        .help("Every app, full screen (Option-Space from anywhere)")
+                    Button {
+                        open = false
+                        SettingsWindow.shared.show(dock: nil)
+                    } label: { Label("Dock Settings", systemImage: "gearshape").frame(maxWidth: .infinity) }
+                        .help("Add, remove and reorder what is on the dock, and change its look")
+                }
+                .controlSize(.large)
             }
             .padding(14).environmentObject(store)
         }
