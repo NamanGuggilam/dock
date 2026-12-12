@@ -109,7 +109,7 @@ if args.contains("--self-test") {
     check("claude tool: only the listed tools are allowed, and sending mail is always refused", { () -> Bool in
         let a = ClaudeTool.arguments(prompt: "x", model: "haiku", tools: ["Read"])
         let i = a.firstIndex(of: "--permission-mode"), d = a.firstIndex(of: "--disallowedTools")
-        return i != nil && a[i! + 1] == "default" && d != nil && a[d! + 1].contains("mcp__claude_ai_Gmail__send_message") && a[d! + 1].contains("mcp__claude_ai_Gmail_1b403dbf__send_message") && a.contains("--allowedTools") && !ClaudeTool.arguments(prompt: "x", model: nil, tools: []).contains("--allowedTools")
+        return i != nil && a[i! + 1] == "default" && d != nil && a[d! + 1].contains("mcp__claude_ai_Gmail__send_message") && a[d! + 1].split(separator: ",").contains("mcp__claude_ai_Gmail_1b403dbf") && a[d! + 1].contains("mcp__claude_ai_Google_Drive") && ClaudeTool.web == ["WebSearch", "WebFetch"] && a.contains("--allowedTools") && !ClaudeTool.arguments(prompt: "x", model: nil, tools: []).contains("--allowedTools")
     }())
     check("google: the quick model can hand a request over, and a follow-up carries the earlier turns", { () -> Bool in
         let r = Assistant.parse("{\"say\":\"Checking.\",\"actions\":[{\"type\":\"google\",\"task\":\"List today's unread email\"}]}", apps: [])
