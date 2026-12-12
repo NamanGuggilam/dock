@@ -138,6 +138,8 @@ struct Config: Codable {
     var zenAsk = true
     /// Zen: dim everything but the window you are working in.
     var zenDim = true
+    /// Ask for the day's plan the first time the Mac is used each morning.
+    var morningPlan = true
     var shelf: [String] = []
     /// Weather: off until you type a city (that is the only thing sent to the weather service).
     var city = ""

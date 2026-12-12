@@ -360,6 +360,11 @@ struct GeneralSettings: View {
                 TextField("Apps closed in Zen", text: Binding(get: { store.config.zenApps.joined(separator: ", ") }, set: { store.config.zenApps = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }), axis: .vertical)
                 Text("Zen quiets Ledge, Lumen and NotchPad together. Apps whose name has one of these words are closed while it is on. Lumen has its own list of sites.").font(.caption).foregroundStyle(.secondary)
             }
+            Section("Day plan") {
+                Toggle("Ask for today's plan each morning", isOn: Binding(get: { store.config.morningPlan }, set: { store.config.morningPlan = $0 }))
+                Button("Open today's plan") { PlanWindow.shared.show() }
+                Text("The first time you use the Mac after 5 AM, Ledge asks what the plan is, reads today's calendar and what your inbox is waiting on, and lays the day out. Nothing goes on the calendar until you press the button, and email is only ever drafted.").font(.caption).foregroundStyle(.secondary)
+            }
             Section("Badges and minimised windows") {
                 Toggle("Show notification badges on apps", isOn: Binding(get: { store.config.badges }, set: { on in
                     store.config.badges = on

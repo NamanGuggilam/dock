@@ -49,6 +49,7 @@ enum BarActions {
     static let builtIn: [BarAction] = {
         var a: [BarAction] = [
             BarAction(id: "brief", title: "Morning Brief", symbol: "sun.max", words: "day today daily", run: .ask("morning brief")),
+            BarAction(id: "plan", title: "Plan My Day", symbol: "list.bullet.clipboard", words: "today schedule tasks to do todo morning", run: .special("plan")),
             BarAction(id: "zen", title: "Start Zen", symbol: "leaf", words: "focus", run: .perform(.zen(task: ""))),
             BarAction(id: "zenoff", title: "End Zen", symbol: "leaf", words: "focus stop", run: .perform(.zenOff)),
             BarAction(id: "playpause", title: "Play or Pause", symbol: "playpause", words: "music song", run: .special("playpause")),
@@ -124,6 +125,7 @@ enum BarActions {
         case "displaysleep": launch("/usr/bin/pmset", ["displaysleepnow"])
         case "screenshot": launch("/usr/bin/open", ["-b", "com.apple.screenshot.launcher"])
         case "allapps": Launcher.shared.open()
+        case "plan": PlanWindow.shared.show()
         case "manager": SettingsWindow.shared.show(dock: nil)
         default: break
         }

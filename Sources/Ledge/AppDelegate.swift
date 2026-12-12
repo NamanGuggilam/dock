@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Badges.shared.set(on: store.config.badges)
         NowPlaying.shared.start()
         Remote.start()
+        Planner.shared.start()
         docks = DockManager(store: store)
         let env = ProcessInfo.processInfo.environment
         if let path = env["LEDGE_DIM_TEST"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ZenDim.shared.probe(to: path) } }
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let shot = env["LEDGE_FAN_SHOT"] { Fan.shared.save(folder: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0], to: shot) }
         if let f = env["LEDGE_FAN"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Fan.shared.toggle(folder: URL(fileURLWithPath: f)) } }
         if env["LEDGE_GALLERY"] != nil { WidgetGallery.shared.show() }
+        if let shot = env["LEDGE_PLAN_SHOT"] { PlanWindow.save(to: shot) }
         if let shot = env["LEDGE_GALLERY_SHOT"] { WidgetGallery.shared.save(to: shot) }
         if env["LEDGE_SETTINGS"] != nil { SettingsWindow.shared.show(dock: nil) }
         // Being stopped from outside (a rebuild, a log out) must still give the Mac's Dock back.
