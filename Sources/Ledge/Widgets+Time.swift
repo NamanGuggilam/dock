@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Time and weather widgets.
@@ -7,14 +8,18 @@ enum TimeWidgets {
         WidgetDef("secondsClock", "Clock with seconds", "Time", "clock.fill", span: 2.2) { compact in SecondsClockTile(compact: compact) },
         WidgetDef("analogClock", "Analog clock", "Time", "clock.circle") { _ in AnalogClockTile() },
         WidgetDef("date", "Date", "Time", "calendar") { _ in DateTile() },
-        WidgetDef("weekStrip", "Week", "Time", "calendar.day.timeline.left", span: 4.5) { compact in WeekStripTile(compact: compact) },
-        WidgetDef("dayProgress", "Day progress", "Time", "sun.max.circle", span: 2) { compact in ProgressTile(kind: .day, compact: compact) },
-        WidgetDef("monthProgress", "Month progress", "Time", "calendar.circle", span: 2) { compact in ProgressTile(kind: .month, compact: compact) },
-        WidgetDef("yearProgress", "Year progress", "Time", "circle.dotted", span: 2) { compact in ProgressTile(kind: .year, compact: compact) },
+        WidgetDef("weekStrip", "Week", "Time", "calendar.day.timeline.left", span: 3.8) { compact in WeekStripTile(compact: compact) },
+        WidgetDef("dayProgress", "Day progress", "Time", "sun.max.circle", span: 1.9) { compact in ProgressTile(kind: .day, compact: compact) },
+        WidgetDef("monthProgress", "Month progress", "Time", "calendar.circle", span: 1.9) { compact in ProgressTile(kind: .month, compact: compact) },
+        WidgetDef("yearProgress", "Year progress", "Time", "circle.dotted", span: 1.9) { compact in ProgressTile(kind: .year, compact: compact) },
         WidgetDef("stopwatch", "Stopwatch", "Time", "stopwatch", span: 2.6) { compact in StopwatchTile(compact: compact) },
-        WidgetDef("sun", "Sunrise and sunset", "Time", "sunrise", span: 3) { compact in SunTile(compact: compact) },
-        WidgetDef("weatherWide", "Weather with forecast", "Weather", "cloud.sun.fill", span: 4.6) { compact in WeatherWideTile(compact: compact) },
-        WidgetDef("wind", "Wind", "Weather", "wind", span: 3) { compact in WindTile(compact: compact) },
+        WidgetDef("sun", "Sunrise and sunset", "Time", "sunrise", span: 3.6) { compact in SunTile(compact: compact) },
+        WidgetDef("weatherWide", "Weather with forecast", "Weather", "cloud.sun.fill", span: 3.2) { compact in WeatherWideTile(compact: compact) },
+        WidgetDef("wind", "Wind", "Weather", "wind", span: 3.1) { compact in WindTile(compact: compact) },
+        WidgetDef("hourly", "Hourly forecast", "Weather", "clock.arrow.circlepath", span: 4.3) { compact in HourlyTile(compact: compact) },
+        WidgetDef("condition", "Conditions", "Weather", "cloud.rain.fill", span: 1.5) { compact in ConditionTile(compact: compact) },
+        WidgetDef("forecast4", "Four-day forecast", "Weather", "calendar.badge.clock", span: 3) { compact in Forecast4Tile(compact: compact) },
+        WidgetDef("weatherPlace", "Weather at a place", "Weather", "location.fill", span: 3.5) { compact in PlaceWeatherTile(compact: compact) },
     ]
 
     // MARK: Pure logic
@@ -130,6 +135,26 @@ enum TimeWidgets {
         return out.string(from: d)
     }
 
+    /// How many dot columns the progress grid has (rows follow from the count).
+    static func dotColumns(_ span: Span) -> Int { span == .day ? 8 : span == .month ? 10 : 13 }
+
+    /// The hour (0 to 23) in an Open-Meteo time string like "2026-06-14T21:00".
+    static func hourOf(iso: String) -> Int? {
+        guard let t = iso.split(separator: "T").last, let h = Int(t.prefix(2)) else { return nil }
+        return (0..<24).contains(h) ? h : nil
+    }
+
+    /// An hour as the hourly forecast labels it: "21" on a 24-hour Mac, "9p" on a 12-hour one.
+    static func hourLabel(_ hour: Int, twentyFour: Bool) -> String {
+        twentyFour ? String(format: "%02d", hour) : "\(hour % 12 == 0 ? 12 : hour % 12)\(hour < 12 ? "a" : "p")"
+    }
+
+    /// Rain for the location tile: "0 mm", "1.5 mm", "0.12 in".
+    static func rainText(_ amount: Double, metric: Bool) -> String {
+        if metric { return amount.rounded() == amount ? "\(Int(amount)) mm" : String(format: "%.1f mm", amount) }
+        return amount == 0 ? "0 in" : String(format: "%.2f in", amount)
+    }
+
     /// Checks of this group's pure logic, run by `Ledge --self-test`: (what is checked, whether it holds).
     static func selfChecks() -> [(String, Bool)] {
         var utc = Calendar(identifier: .gregorian)
@@ -202,6 +227,10 @@ enum TimeWidgets {
         out.append(("compass point 202.5 is SSW", compassPoint(202.5) == "SSW"))
         let en = Locale(identifier: "en_US")
         out.append(("14 June 2026 is a Sunday; bad date gives empty", weekdayName(ofISODate: "2026-06-14", locale: en) == "Sun" && weekdayName(ofISODate: "nope", locale: en) == ""))
+        out.append(("dot columns: 8 for a day, 10 for a month, 13 for a year", dotColumns(.day) == 8 && dotColumns(.month) == 10 && dotColumns(.year) == 13))
+        out.append(("hour of an Open-Meteo time", hourOf(iso: "2026-06-14T21:00") == 21 && hourOf(iso: "2026-06-14T00:00") == 0 && hourOf(iso: "junk") == nil))
+        out.append(("hour labels: 24-hour 07, 12-hour 12a, 9p", hourLabel(7, twentyFour: true) == "07" && hourLabel(0, twentyFour: false) == "12a" && hourLabel(21, twentyFour: false) == "9p"))
+        out.append(("rain text: 0 mm, 1.5 mm, 0.12 in, 0 in", rainText(0, metric: true) == "0 mm" && rainText(1.5, metric: true) == "1.5 mm" && rainText(0.123, metric: false) == "0.12 in" && rainText(0, metric: false) == "0 in"))
         return out
     }
 }
@@ -246,6 +275,111 @@ private struct WeatherPopTile<Content: View>: View {
     }
 }
 
+// MARK: - The black tile the reference uses
+
+private let tileBlack = Color(white: 0.075)
+private let greyText = Color(white: 0.56)
+private let dimText = Color(white: 0.40)
+private let softWhite = Color(white: 0.9)
+
+/// A black rounded tile. Everything inside is drawn in units `u` (1 unit = one point on a 58 pt tile), so the
+/// widget looks the same at any tile size.
+private struct BlackTile<Content: View>: View {
+    let content: (CGFloat) -> Content
+    init(@ViewBuilder _ content: @escaping (CGFloat) -> Content) { self.content = content }
+
+    var body: some View {
+        GeometryReader { g in
+            let u = max(0.3, g.size.height / 58)
+            content(u)
+                .frame(width: g.size.width, height: g.size.height)
+                .background(RoundedRectangle(cornerRadius: 13 * u, style: .continuous).fill(tileBlack))
+                .overlay(RoundedRectangle(cornerRadius: 13 * u, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: max(0.5, 0.7 * u)))
+                .contentShape(RoundedRectangle(cornerRadius: 13 * u, style: .continuous))
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+private func tf(_ size: CGFloat, _ weight: Font.Weight = .semibold, rounded: Bool = false) -> Font {
+    .system(size: size, weight: weight, design: rounded ? .rounded : .default)
+}
+
+/// A weather symbol in its coloured, filled form (sun yellow, cloud grey).
+private func weatherIcon(_ code: Int?, size: CGFloat) -> some View {
+    Image(systemName: Weather.look(code).symbol + ".fill").font(.system(size: size)).symbolRenderingMode(.multicolor).opacity(0.8)
+}
+
+private func degrees(_ t: Double?) -> String { t.map { "\(Int($0.rounded()))°" } ?? "–" }
+
+private func setCityText(_ u: CGFloat) -> some View {
+    Text("Set a city in Weather").font(tf(12 * u, .medium)).foregroundStyle(greyText).padding(.horizontal, 8)
+}
+
+// MARK: - Hourly data
+
+/// The next hours of the forecast, from the same public Open-Meteo endpoint the Weather tile uses.
+/// Fetched once when first needed, again when the weather refreshes, and every 20 minutes.
+final class HourlyWeather: ObservableObject {
+    static let shared = HourlyWeather()
+
+    struct Hour: Equatable { let hour: Int; let temperature: Double?; let code: Int? }
+    @Published private(set) var hours: [Hour] = []
+    /// Rain in the last hour, in mm (inches on a Mac set to US units).
+    @Published private(set) var rain: Double?
+    private let metric = Locale.current.measurementSystem != .us
+    private var timer: Timer?
+    private var bag = Set<AnyCancellable>()
+
+    var isMetric: Bool { metric }
+
+    private init() {
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 20 * 60, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 60
+        Weather.shared.$place.dropFirst().debounce(for: .seconds(1.5), scheduler: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &bag)
+    }
+
+    func refresh() {
+        let config = Store.shared.config
+        guard let lat = config.latitude, let lon = config.longitude else { hours = []; rain = nil; return }
+        var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        c.queryItems = [
+            URLQueryItem(name: "latitude", value: String(format: "%.3f", lat)),
+            URLQueryItem(name: "longitude", value: String(format: "%.3f", lon)),
+            URLQueryItem(name: "current", value: "precipitation"),
+            URLQueryItem(name: "hourly", value: "temperature_2m,weather_code"),
+            URLQueryItem(name: "forecast_hours", value: "8"),
+            URLQueryItem(name: "temperature_unit", value: metric ? "celsius" : "fahrenheit"),
+            URLQueryItem(name: "precipitation_unit", value: metric ? "mm" : "inch"),
+            URLQueryItem(name: "timezone", value: "auto"),
+        ]
+        var req = URLRequest(url: c.url!, timeoutInterval: 15)
+        req.setValue("Ledge", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+            let r = data.flatMap { try? JSONDecoder().decode(Reply.self, from: $0) }
+            DispatchQueue.main.async {
+                guard let self, let r else { return }
+                self.rain = r.current?.precipitation
+                let times = r.hourly?.time ?? []
+                self.hours = times.enumerated().compactMap { i, t in
+                    guard let h = TimeWidgets.hourOf(iso: t) else { return nil }
+                    let temp = r.hourly?.temperature_2m.flatMap { i < $0.count ? $0[i] : nil }
+                    let code = r.hourly?.weather_code.flatMap { i < $0.count ? $0[i] : nil }
+                    return Hour(hour: h, temperature: temp, code: code)
+                }
+            }
+        }.resume()
+    }
+
+    private struct Reply: Decodable {
+        struct Current: Decodable { let precipitation: Double? }
+        struct Hourly: Decodable { let time: [String]?; let temperature_2m: [Double?]?; let weather_code: [Int?]? }
+        let current: Current?
+        let hourly: Hourly?
+    }
+}
+
 // MARK: - Clock with seconds
 
 struct SecondsClockTile: View {
@@ -254,19 +388,19 @@ struct SecondsClockTile: View {
 
     var body: some View {
         let p = TimeWidgets.clockParts(clock.now, twentyFour: hourIs24())
-        TileBox {
+        BlackTile { u in
             if compact {
                 VStack(spacing: 0) {
-                    Text("\(p.hour):\(p.minute)").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
-                    Text(":\(p.second)").font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(p.hour):\(p.minute)").font(tf(16 * u, .semibold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                    Text(":\(p.second)").font(tf(12 * u, .medium, rounded: true)).monospacedDigit().foregroundStyle(greyText)
                 }
-                .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 3)
+                .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 3)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text("\(p.hour):\(p.minute):\(p.second)").font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
-                    if !p.suffix.isEmpty { Text(p.suffix).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary) }
+                HStack(alignment: .firstTextBaseline, spacing: 3 * u) {
+                    Text("\(p.hour):\(p.minute):\(p.second)").font(tf(26 * u, .semibold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                    if !p.suffix.isEmpty { Text(p.suffix).font(tf(10 * u, .medium)).foregroundStyle(greyText) }
                 }
-                .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 8)
+                .lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 8 * u)
             }
         }
         .help(clock.now.formatted(date: .complete, time: .standard))
@@ -280,22 +414,24 @@ struct AnalogClockTile: View {
 
     var body: some View {
         let a = TimeWidgets.handAngles(clock.now)
-        TileBox {
+        BlackTile { u in
             GeometryReader { g in
-                let side = min(g.size.width, g.size.height) - 10
+                let side = min(g.size.width, g.size.height) - 8 * u
                 ZStack {
-                    Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1.5)
-                    // Tick marks at the twelve hours; the quarters are a little longer.
-                    ForEach(0..<12, id: \.self) { i in
-                        Capsule().fill(Color.primary.opacity(i % 3 == 0 ? 0.7 : 0.35))
-                            .frame(width: 1.5, height: i % 3 == 0 ? 5 : 3)
-                            .offset(y: -side / 2 + (i % 3 == 0 ? 5 : 4))
-                            .rotationEffect(.degrees(Double(i) * 30))
+                    Circle().fill(Color(white: 0.55))
+                    Circle().fill(LinearGradient(colors: [Color(white: 0.97), Color(white: 0.86)], startPoint: .top, endPoint: .bottom)).padding(1.5 * u)
+                    // Sixty tick marks; the hours are longer and the quarters heavier.
+                    ForEach(0..<60, id: \.self) { i in
+                        let hour = i % 5 == 0, quarter = i % 15 == 0
+                        Rectangle().fill(Color.black.opacity(hour ? 0.9 : 0.55))
+                            .frame(width: (quarter ? 2.2 : hour ? 1.5 : 0.7) * u, height: (quarter ? 7 : hour ? 5 : 2.5) * u)
+                            .offset(y: -side / 2 + (quarter ? 7.5 : hour ? 6.5 : 5) * u)
+                            .rotationEffect(.degrees(Double(i) * 6))
                     }
-                    hand(length: side * 0.28, width: 2.6, angle: a.hour, color: .primary)
-                    hand(length: side * 0.40, width: 1.8, angle: a.minute, color: .primary)
-                    hand(length: side * 0.44, width: 1, angle: a.second, color: .orange)
-                    Circle().fill(Color.primary).frame(width: 4, height: 4)
+                    hand(length: side * 0.28, width: 2.8 * u, angle: a.hour, color: .black)
+                    hand(length: side * 0.40, width: 2 * u, angle: a.minute, color: .black)
+                    hand(length: side * 0.43, width: 1 * u, angle: a.second, color: Color(red: 0.92, green: 0.16, blue: 0.14))
+                    Circle().fill(Color(red: 0.92, green: 0.16, blue: 0.14)).frame(width: 4.5 * u, height: 4.5 * u)
                 }
                 .frame(width: side, height: side)
                 .position(x: g.size.width / 2, y: g.size.height / 2)
@@ -307,7 +443,7 @@ struct AnalogClockTile: View {
     /// One hand: a thin bar that starts at the centre and points up, turned to `angle`.
     private func hand(length: CGFloat, width: CGFloat, angle: Double, color: Color) -> some View {
         Capsule().fill(color).frame(width: width, height: length)
-            .offset(y: -length / 2)
+            .offset(y: -length / 2 + length * 0.1)
             .rotationEffect(.degrees(angle))
     }
 }
@@ -318,7 +454,7 @@ struct DateTile: View {
     @ObservedObject var clock = Clock.shared
 
     var body: some View {
-        TileBox { DateFace(date: clock.now) }
+        BlackTile { u in DateFace(date: clock.now, u: u) }
             .help(clock.now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
     }
 }
@@ -326,10 +462,11 @@ struct DateTile: View {
 /// Big day number over the short month; the weekday is in the tooltip.
 private struct DateFace: View {
     let date: Date
+    let u: CGFloat
     var body: some View {
         VStack(spacing: 0) {
-            Text(date.formatted(.dateTime.day())).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
-            Text(date.formatted(.dateTime.month(.abbreviated))).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Text(date.formatted(.dateTime.day())).font(tf(28 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white)
+            Text(date.formatted(.dateTime.month(.abbreviated))).font(tf(12 * u, .medium, rounded: true)).foregroundStyle(greyText)
         }
         .lineLimit(1).minimumScaleFactor(0.7)
     }
@@ -340,33 +477,41 @@ private struct DateFace: View {
 struct WeekStripTile: View {
     let compact: Bool
     @ObservedObject var clock = Clock.shared
+    @ObservedObject var weather = Weather.shared
+    private let blue = Color(red: 0.10, green: 0.42, blue: 1.0)
 
     var body: some View {
         let cal = Calendar.current
-        if compact {
-            TileBox { DateFace(date: clock.now) }
-                .help(clock.now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
-        } else {
-            TileBox {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(clock.now.formatted(.dateTime.month(.wide))).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                    HStack(spacing: 2) {
+        BlackTile { u in
+            if compact {
+                DateFace(date: clock.now, u: u)
+            } else {
+                VStack(alignment: .leading, spacing: 4 * u) {
+                    HStack(spacing: 3 * u) {
+                        Text(clock.now.formatted(.dateTime.month(.wide))).font(tf(11 * u, .bold)).foregroundStyle(.white)
+                        Spacer(minLength: 4)
+                        if let t = weather.temperature {
+                            weatherIcon(weather.code, size: 11 * u)
+                            Text("\(Int(t.rounded()))°").font(tf(11 * u, .bold, rounded: true)).foregroundStyle(softWhite)
+                        }
+                    }
+                    HStack(spacing: 3 * u) {
                         ForEach(TimeWidgets.weekDays(containing: clock.now, calendar: cal), id: \.self) { day in
                             let today = cal.isDate(day, inSameDayAs: clock.now)
                             VStack(spacing: 0) {
-                                Text(cal.veryShortWeekdaySymbols[cal.component(.weekday, from: day) - 1]).font(.system(size: 9, weight: .medium))
-                                Text("\(cal.component(.day, from: day))").font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
+                                Text(cal.shortWeekdaySymbols[cal.component(.weekday, from: day) - 1]).font(tf(9 * u, .semibold)).foregroundStyle(today ? Color.white : greyText)
+                                Text("\(cal.component(.day, from: day))").font(tf(15 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white)
                             }
-                            .foregroundStyle(today ? Color.white : Color.primary)
-                            .frame(maxWidth: .infinity).padding(.vertical, 2)
-                            .background(Capsule().fill(today ? Color.accentColor : Color.clear))
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(RoundedRectangle(cornerRadius: 7 * u, style: .continuous).fill(today ? blue : Color.white.opacity(0.07)))
                         }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 8 * u).padding(.vertical, 6 * u)
             }
-            .help(clock.now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
         }
+        .help(clock.now.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
     }
 }
 
@@ -377,68 +522,430 @@ struct ProgressTile: View {
     let compact: Bool
     @ObservedObject var clock = Clock.shared
 
-    private var rows: Int { kind == .year ? 3 : 2 }
-
     private func label(_ now: Date) -> String {
         switch kind {
-        case .day: return now.formatted(.dateTime.weekday(.wide))
+        case .day: return now.formatted(.dateTime.month(.wide).day())
         case .month: return now.formatted(.dateTime.month(.wide).year())
         case .year: return now.formatted(.dateTime.year())
         }
     }
 
-    private var title: String { kind == .day ? "Day" : kind == .month ? "Month" : "Year" }
+    private var title: String { kind == .day ? "day" : kind == .month ? "month" : "year" }
 
     var body: some View {
         let f = TimeWidgets.progress(kind, at: clock.now)
         let pct = Int((f * 100).rounded(.down))
-        TileBox {
+        let n = TimeWidgets.dotCount(kind, at: clock.now)
+        let cols = TimeWidgets.dotColumns(kind)
+        let filled = min(n, Int((Double(n) * f).rounded(.down)))
+        BlackTile { u in
             if compact {
                 ZStack {
-                    Circle().stroke(Color.primary.opacity(0.15), lineWidth: 4)
-                    Circle().trim(from: 0, to: f).stroke(Color.primary.opacity(0.8), style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
-                    Text("\(pct)%").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+                    Circle().stroke(Color.white.opacity(0.14), lineWidth: 4 * u)
+                    Circle().trim(from: 0, to: f).stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 4 * u, lineCap: .round)).rotationEffect(.degrees(-90))
+                    Text("\(pct)%").font(tf(11 * u, .bold, rounded: true)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1).foregroundStyle(.white)
                 }
-                .padding(9)
+                .padding(9 * u)
             } else {
-                let n = TimeWidgets.dotCount(kind, at: clock.now)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * u) {
+                    DotGrid(count: n, filled: filled, columns: cols, gap: 2.4 * u)
                     HStack {
-                        Text(label(clock.now)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        Text(label(clock.now)).font(tf(10 * u, .medium)).foregroundStyle(greyText).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer(minLength: 4)
-                        Text("\(pct)%").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(pct)%").font(tf(11.5 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(Color(white: 0.82))
                     }
-                    dots(count: n, fraction: f)
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 9 * u).padding(.top, 8 * u).padding(.bottom, 7 * u)
             }
         }
-        .help("\(pct)% of this \(title.lowercased()) has passed")
+        .help("\(pct)% of this \(title) has passed")
     }
+}
 
-    /// The dots, row by row. Those already passed are solid; the one in progress is half.
-    private func dots(count: Int, fraction: Double) -> some View {
-        let cols = Int((Double(count) / Double(rows)).rounded(.up))
-        let done = Double(count) * fraction
-        return VStack(alignment: .leading, spacing: 2.5) {
-            ForEach(0..<rows, id: \.self) { r in
-                HStack(spacing: 2.5) {
-                    ForEach(0..<cols, id: \.self) { c in
-                        let i = r * cols + c
-                        if i < count {
-                            Circle().fill(Color.primary.opacity(Double(i) + 1 <= done ? 0.8 : (Double(i) < done ? 0.45 : 0.15)))
-                                .aspectRatio(1, contentMode: .fit)
-                        } else {
-                            Color.clear.aspectRatio(1, contentMode: .fit)
-                        }
-                    }
-                }
-                .frame(maxHeight: 7)
+/// Round dots in rows, filled white up to `filled`, dim after; the dots are as big as the space allows, from the left.
+private struct DotGrid: View {
+    let count: Int
+    let filled: Int
+    let columns: Int
+    let gap: CGFloat
+
+    var body: some View {
+        Canvas { ctx, size in
+            let rows = Int((Double(count) / Double(columns)).rounded(.up))
+            let d = min((size.width - gap * CGFloat(columns - 1)) / CGFloat(columns), (size.height - gap * CGFloat(rows - 1)) / CGFloat(rows))
+            guard d > 0 else { return }
+            let usedWidth = d * CGFloat(columns) + gap * CGFloat(columns - 1)
+            let x0 = (size.width - usedWidth) / 2
+            for i in 0..<count {
+                let r = i / columns, c = i % columns
+                let rect = CGRect(x: x0 + CGFloat(c) * (d + gap), y: CGFloat(r) * (d + gap), width: d, height: d)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color(white: i < filled ? 0.8 : 0.2).opacity(i < filled ? 1 : 0.9)))
             }
         }
     }
 }
 
+// MARK: - Sunrise and sunset
+
+/// A shallow arc from the left edge to the right edge, peaking in the middle.
+private struct SunArc: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let y0 = rect.maxY, peak = rect.minY
+        p.move(to: CGPoint(x: rect.minX, y: y0))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: y0), control: CGPoint(x: rect.midX, y: 2 * peak - y0))
+        return p
+    }
+}
+
+struct SunTile: View {
+    let compact: Bool
+    @ObservedObject var clock = Clock.shared
+    @ObservedObject var weather = Weather.shared
+    private let store = Store.shared
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                if let lat = store.config.latitude, let lon = store.config.longitude {
+                    content(lat, lon, u)
+                } else if compact {
+                    VStack(spacing: 2) {
+                        Image(systemName: "location.slash").font(.system(size: 15 * u)).foregroundStyle(greyText)
+                        Text("Set city").font(tf(9 * u)).foregroundStyle(greyText)
+                    }
+                } else {
+                    setCityText(u)
+                }
+            }
+        }
+        .help("Sunrise and sunset in \(weather.place.isEmpty ? "your city" : weather.place), shown in this Mac's time zone")
+    }
+
+    private func timeText(_ d: Date) -> String {
+        d.formatted(Date.FormatStyle().locale(.current).hour(hourIs24() ? .twoDigits(amPM: .omitted) : .defaultDigits(amPM: .abbreviated)).minute())
+    }
+
+    @ViewBuilder private func content(_ lat: Double, _ lon: Double, _ u: CGFloat) -> some View {
+        let now = clock.now
+        let cal = Calendar.current
+        let today = TimeWidgets.sunTimes(on: now, latitude: lat, longitude: lon)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now).flatMap { TimeWidgets.sunTimes(on: $0, latitude: lat, longitude: lon) }
+        if let t = today {
+            if compact {
+                if let next = TimeWidgets.nextSunEvent(rise: t.rise, set: t.set, tomorrowRise: tomorrow?.rise, now: now) {
+                    VStack(spacing: 2) {
+                        Image(systemName: next.isSunrise ? "sunrise.fill" : "sunset.fill").font(.system(size: 17 * u)).symbolRenderingMode(.multicolor)
+                        Text(timeText(next.time)).font(tf(10.5 * u, .bold, rounded: true)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 2)
+                }
+            } else {
+                ZStack {
+                    SunArc()
+                        .stroke(LinearGradient(colors: [Color(white: 0.45), Color(red: 0.93, green: 0.62, blue: 0.2), Color(white: 0.45)], startPoint: .leading, endPoint: .trailing),
+                                style: StrokeStyle(lineWidth: 1.6 * u, lineCap: .round))
+                        .frame(maxHeight: 14 * u).frame(maxHeight: .infinity, alignment: .top).padding(.top, 9 * u)
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 4 * u) {
+                            Image(systemName: "sunrise.fill").symbolRenderingMode(.multicolor).font(.system(size: 12 * u))
+                            Text(timeText(t.rise)).font(tf(13 * u, .semibold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                            Spacer(minLength: 4)
+                            Text(timeText(t.set)).font(tf(13 * u, .semibold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                            Image(systemName: "sunset.fill").symbolRenderingMode(.multicolor).font(.system(size: 12 * u))
+                        }
+                        .lineLimit(1).padding(.horizontal, 9 * u).padding(.bottom, 8 * u)
+                    }
+                }
+            }
+        } else {
+            Text("No sunrise or sunset today").font(tf((compact ? 9 : 11) * u, .medium)).foregroundStyle(greyText).multilineTextAlignment(.center).padding(.horizontal, 4)
+        }
+    }
+}
+
+// MARK: - Weather with forecast (today large, three days beside it)
+
+struct WeatherWideTile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+
+    var body: some View {
+        if compact {
+            // The small look is just the Weather tile.
+            WeatherTile()
+        } else {
+            WeatherPopTile {
+                BlackTile { u in
+                    if let t = weather.temperature {
+                        HStack(spacing: 6 * u) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("\(Int(t.rounded()))°").font(tf(30 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white)
+                                Text("Today").font(tf(11 * u, .medium)).foregroundStyle(greyText)
+                            }
+                            .lineLimit(1).fixedSize()
+                            Spacer(minLength: 4 * u)
+                            ForEach(Array(weather.daily.dropFirst().prefix(3).enumerated()), id: \.offset) { _, day in
+                                VStack(spacing: 2 * u) {
+                                    Text(TimeWidgets.weekdayName(ofISODate: day.date)).font(tf(9.5 * u, .semibold)).foregroundStyle(greyText)
+                                    weatherIcon(day.code, size: 15 * u)
+                                    Text(degrees(day.high)).font(tf(12 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                                }
+                                .frame(width: 34 * u)
+                            }
+                        }
+                        .padding(.horizontal, 10 * u)
+                    } else {
+                        setCityText(u)
+                    }
+                }
+            }
+            .help(weather.temperature == nil ? "Weather: click to set your city" : "\(Weather.look(weather.code).word) in \(weather.place). Click to change the city")
+        }
+    }
+}
+
+// MARK: - Wind
+
+struct WindTile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                if let speed = weather.windSpeed, let dir = weather.windDirection {
+                    if compact {
+                        VStack(spacing: 1) {
+                            arrow(dir, size: 20 * u)
+                            Text("\(Int(speed.rounded()))").font(tf(13 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white)
+                            Text(weather.windUnit).font(tf(8.5 * u, .medium)).foregroundStyle(greyText)
+                        }
+                    } else {
+                        HStack(spacing: 10 * u) {
+                            dial(dir, u)
+                            VStack(alignment: .leading, spacing: 1 * u) {
+                                Text("\(Int(speed.rounded())) \(weather.windUnit)").font(tf(20 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white)
+                                Text("\(TimeWidgets.compassPoint(dir)) wind").font(tf(11 * u, .medium)).foregroundStyle(Color(white: 0.62))
+                                if let g = weather.windGusts { Text("Gusts \(Int(g.rounded())) \(weather.windUnit)").font(tf(11 * u, .medium)).foregroundStyle(dimText) }
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 8 * u)
+                    }
+                } else {
+                    VStack(spacing: 2) {
+                        Image(systemName: "wind").font(.system(size: (compact ? 16 : 18) * u)).foregroundStyle(greyText)
+                        Text(compact ? "Set city" : "Set a city in Weather").font(tf((compact ? 9 : 11) * u, .medium)).foregroundStyle(greyText)
+                    }
+                }
+            }
+        }
+        .help(helpText)
+    }
+
+    private var helpText: String {
+        guard let speed = weather.windSpeed, let dir = weather.windDirection else { return "Wind: click to set your city" }
+        var s = "Wind from the \(TimeWidgets.compassPoint(dir)) at \(Int(speed.rounded())) \(weather.windUnit)"
+        if let g = weather.windGusts { s += ", gusting to \(Int(g.rounded()))" }
+        return s
+    }
+
+    /// The compass dial: eight marks round a ring and the arrow in the middle.
+    private func dial(_ from: Double, _ u: CGFloat) -> some View {
+        let marks = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        return ZStack {
+            Circle().fill(Color.white.opacity(0.04))
+            Circle().stroke(Color.white.opacity(0.22), lineWidth: 1 * u)
+            ForEach(0..<8, id: \.self) { i in
+                let a = Double(i) * 45 * Double.pi / 180
+                Text(marks[i]).font(tf((i % 2 == 0 ? 7.5 : 5.5) * u, i == 0 ? .heavy : .semibold)).foregroundStyle(i == 0 ? Color.white : greyText)
+                    .offset(x: CGFloat(sin(a)) * 18.5 * u, y: -CGFloat(cos(a)) * 18.5 * u)
+            }
+            arrow(from, size: 18 * u)
+        }
+        .frame(width: 50 * u, height: 50 * u)
+    }
+
+    /// The reading says where the wind comes FROM; the arrow points where it blows TO, so it is turned half a circle.
+    private func arrow(_ from: Double, size: CGFloat) -> some View {
+        Image(systemName: "location.north.fill").font(.system(size: size * 0.7)).foregroundStyle(Color(white: 0.85))
+            .rotationEffect(.degrees(from + 180))
+    }
+}
+
+// MARK: - Hourly forecast
+
+struct HourlyTile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+    @ObservedObject var hourly = HourlyWeather.shared
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                if weather.temperature == nil && hourly.hours.isEmpty {
+                    setCityText(u)
+                } else if compact {
+                    VStack(spacing: 1 * u) {
+                        Text("Now").font(tf(9.5 * u, .bold)).foregroundStyle(.white)
+                        weatherIcon(weather.code ?? hourly.hours.first?.code, size: 17 * u)
+                        Text(degrees(weather.temperature ?? hourly.hours.first?.temperature)).font(tf(13 * u, .bold, rounded: true)).foregroundStyle(.white)
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(Array(hourly.hours.prefix(7).enumerated()), id: \.offset) { i, h in
+                            VStack(spacing: 3 * u) {
+                                Text(i == 0 ? "Now" : TimeWidgets.hourLabel(h.hour, twentyFour: hourIs24())).font(tf(10 * u, i == 0 ? .bold : .semibold)).foregroundStyle(i == 0 ? Color.white : greyText)
+                                weatherIcon(h.code, size: 15 * u).frame(height: 17 * u)
+                                Text(degrees(i == 0 ? (weather.temperature ?? h.temperature) : h.temperature)).font(tf(12.5 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.horizontal, 6 * u)
+                }
+            }
+        }
+        .help("The next hours in \(weather.place.isEmpty ? "your city" : weather.place). Click to change the city")
+    }
+}
+
+// MARK: - Conditions
+
+struct ConditionTile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                if let t = weather.temperature {
+                    let look = Weather.look(weather.code)
+                    VStack(spacing: 2 * u) {
+                        Image(systemName: look.symbol + ".fill").font(.system(size: (compact ? 22 : 30) * u)).symbolRenderingMode(.hierarchical).foregroundStyle(Color(white: 0.62))
+                        if compact {
+                            Text("\(Int(t.rounded()))°").font(tf(12.5 * u, .bold, rounded: true)).foregroundStyle(.white)
+                        } else {
+                            Text("\(look.word), \(Int(t.rounded()))°").font(tf(11.5 * u, .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                        }
+                    }
+                    .padding(.horizontal, 4 * u)
+                } else {
+                    VStack(spacing: 2) {
+                        Image(systemName: "location.slash").font(.system(size: 15 * u)).foregroundStyle(greyText)
+                        Text("Set city").font(tf(9 * u)).foregroundStyle(greyText)
+                    }
+                }
+            }
+        }
+        .help(weather.temperature == nil ? "Weather: click to set your city" : "\(Weather.look(weather.code).word) in \(weather.place)")
+    }
+}
+
+// MARK: - Four-day forecast
+
+struct Forecast4Tile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+
+    private func name(_ i: Int, _ date: String) -> String {
+        i == 0 ? "Today" : i == 1 ? "Tomorrow" : TimeWidgets.weekdayName(ofISODate: date)
+    }
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                let days = Array(weather.daily.prefix(4))
+                if days.isEmpty {
+                    if compact {
+                        Image(systemName: "location.slash").font(.system(size: 15 * u)).foregroundStyle(greyText)
+                    } else {
+                        setCityText(u)
+                    }
+                } else if compact {
+                    let d = days.count > 1 ? days[1] : days[0]
+                    VStack(spacing: 1 * u) {
+                        Text(days.count > 1 ? "Tmrw" : "Today").font(tf(9.5 * u, .semibold)).foregroundStyle(greyText)
+                        weatherIcon(d.code, size: 17 * u)
+                        Text(degrees(d.high)).font(tf(13 * u, .bold, rounded: true)).foregroundStyle(.white)
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+                            if i > 0 { Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1).padding(.vertical, 8 * u) }
+                            VStack(spacing: 3 * u) {
+                                Text(name(i, d.date)).font(tf(9.5 * u, .semibold)).foregroundStyle(greyText).lineLimit(1).minimumScaleFactor(0.7)
+                                weatherIcon(d.code, size: 16 * u).frame(height: 18 * u)
+                                Text(degrees(i == 0 ? (weather.temperature ?? d.high) : d.high)).font(tf(13 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(softWhite)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.horizontal, 4 * u)
+                }
+            }
+        }
+        .help("The next four days in \(weather.place.isEmpty ? "your city" : weather.place). Click to change the city")
+    }
+}
+
+// MARK: - Weather at a place
+
+struct PlaceWeatherTile: View {
+    let compact: Bool
+    @ObservedObject var weather = Weather.shared
+    @ObservedObject var hourly = HourlyWeather.shared
+
+    var body: some View {
+        WeatherPopTile {
+            BlackTile { u in
+                if let t = weather.temperature {
+                    if compact {
+                        VStack(spacing: 1 * u) {
+                            weatherIcon(weather.code, size: 17 * u)
+                            Text("\(Int(t.rounded()))°").font(tf(13 * u, .bold, rounded: true)).foregroundStyle(.white)
+                            Text(weather.place.isEmpty ? "Location" : weather.place).font(tf(8 * u, .medium)).foregroundStyle(greyText).lineLimit(1).minimumScaleFactor(0.6)
+                        }
+                        .padding(.horizontal, 3 * u)
+                    } else {
+                        HStack(spacing: 6 * u) {
+                            VStack(alignment: .leading, spacing: 4 * u) {
+                                Text(weather.place.isEmpty ? "Location" : weather.place).font(tf(14 * u, .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                                HStack(spacing: 8 * u) {
+                                    HStack(spacing: 3 * u) {
+                                        Image(systemName: "wind").font(.system(size: 10 * u))
+                                        Text(weather.windSpeed.map { "\(Int($0.rounded())) \(weather.windUnit)" } ?? "–")
+                                    }
+                                    HStack(spacing: 3 * u) {
+                                        Image(systemName: "drop.fill").font(.system(size: 10 * u))
+                                        Text(hourly.rain.map { TimeWidgets.rainText($0, metric: hourly.isMetric) } ?? "–")
+                                    }
+                                }
+                                .font(tf(10.5 * u, .medium)).foregroundStyle(greyText).lineLimit(1).fixedSize()
+                            }
+                            .layoutPriority(1)
+                            Spacer(minLength: 2 * u)
+                            weatherIcon(weather.code, size: 22 * u)
+                            Text("\(Int(t.rounded()))°").font(tf(30 * u, .bold, rounded: true)).monospacedDigit().foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                        }
+                        .padding(.horizontal, 10 * u)
+                    }
+                } else if compact {
+                    VStack(spacing: 2) {
+                        Image(systemName: "location.slash").font(.system(size: 15 * u)).foregroundStyle(greyText)
+                        Text("Set city").font(tf(9 * u)).foregroundStyle(greyText)
+                    }
+                } else {
+                    setCityText(u)
+                }
+            }
+        }
+        .help(weather.temperature == nil ? "Weather: click to set your city" : "\(Weather.look(weather.code).word) in \(weather.place). Click to change the city")
+    }
+}
 // MARK: - Stopwatch
 
 /// The stopwatch's state lives here, not in the view, so it keeps running when the tile is off screen.
@@ -527,196 +1034,3 @@ struct StopwatchTile: View {
     }
 }
 
-// MARK: - Sunrise and sunset
-
-/// A half circle from the left horizon to the right one.
-private struct SunArc: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let r = min(rect.width / 2, rect.height)
-        p.addArc(center: CGPoint(x: rect.midX, y: rect.maxY), radius: r, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-        return p
-    }
-}
-
-struct SunTile: View {
-    let compact: Bool
-    @ObservedObject var clock = Clock.shared
-    @ObservedObject var weather = Weather.shared
-    private let store = Store.shared
-
-    var body: some View {
-        WeatherPopTile {
-            TileBox {
-                if let lat = store.config.latitude, let lon = store.config.longitude {
-                    content(lat, lon)
-                } else if compact {
-                    VStack(spacing: 2) {
-                        Image(systemName: "location.slash").font(.system(size: 15))
-                        Text("Set city").font(.system(size: 9, weight: .semibold))
-                    }
-                } else {
-                    Text("Set a city in Weather").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8)
-                }
-            }
-        }
-        .help("Sunrise and sunset in \(weather.place.isEmpty ? "your city" : weather.place), shown in this Mac's time zone")
-    }
-
-    @ViewBuilder private func content(_ lat: Double, _ lon: Double) -> some View {
-        let now = clock.now
-        let cal = Calendar.current
-        let today = TimeWidgets.sunTimes(on: now, latitude: lat, longitude: lon)
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: now).flatMap { TimeWidgets.sunTimes(on: $0, latitude: lat, longitude: lon) }
-        if let t = today {
-            let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
-            if compact {
-                if let next = TimeWidgets.nextSunEvent(rise: t.rise, set: t.set, tomorrowRise: tomorrow?.rise, now: now) {
-                    VStack(spacing: 2) {
-                        Image(systemName: next.isSunrise ? "sunrise.fill" : "sunset.fill").font(.system(size: 16)).symbolRenderingMode(.multicolor)
-                        Text(time(next.time)).font(.system(size: 10.5, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    }
-                    .padding(.horizontal, 2)
-                }
-            } else {
-                HStack(spacing: 8) {
-                    arc(fraction: TimeWidgets.sunFraction(rise: t.rise, set: t.set, now: now)).frame(width: 64, height: 36)
-                    VStack(alignment: .leading, spacing: 3) {
-                        row("sunrise.fill", time(t.rise))
-                        row("sunset.fill", time(t.set))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 10)
-            }
-        } else {
-            Text("No sunrise or sunset today").font(.system(size: compact ? 9 : 11, weight: .medium)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 4)
-        }
-    }
-
-    private func row(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol).symbolRenderingMode(.multicolor).font(.system(size: 12)).frame(width: 16)
-            Text(text).font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1)
-        }
-    }
-
-    /// The sun's path with the sun on it; at night it waits at the end it will rise from, dimmed.
-    private func arc(fraction f: Double) -> some View {
-        GeometryReader { g in
-            let r = min(g.size.width / 2, g.size.height)
-            let theta = Double.pi * min(1, max(0, f))
-            let day = f >= 0 && f <= 1
-            ZStack {
-                SunArc().stroke(Color.primary.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
-                if day { SunArc().trim(from: 0, to: f).stroke(Color.orange.opacity(0.8), style: StrokeStyle(lineWidth: 2, lineCap: .round)) }
-                Rectangle().fill(Color.primary.opacity(0.25)).frame(height: 1).position(x: g.size.width / 2, y: g.size.height)
-                Circle().fill(day ? Color.orange : Color.secondary).frame(width: 8, height: 8).opacity(day ? 1 : 0.5)
-                    .position(x: g.size.width / 2 - r * CGFloat(cos(theta)), y: g.size.height - r * CGFloat(sin(theta)))
-            }
-        }
-    }
-}
-
-// MARK: - Weather with forecast
-
-struct WeatherWideTile: View {
-    let compact: Bool
-    @ObservedObject var weather = Weather.shared
-
-    var body: some View {
-        if compact {
-            // The small look is just the Weather tile.
-            WeatherTile()
-        } else {
-            WeatherPopTile {
-                TileBox {
-                    if let t = weather.temperature {
-                        HStack(spacing: 8) {
-                            VStack(spacing: 1) {
-                                HStack(spacing: 3) {
-                                    Image(systemName: Weather.look(weather.code).symbol).font(.system(size: 15)).symbolRenderingMode(.hierarchical)
-                                    Text("\(Int(t.rounded()))°").font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit()
-                                }
-                                Text("Today").font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
-                            }
-                            .lineLimit(1).fixedSize()
-                            Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1).padding(.vertical, 10)
-                            ForEach(Array(weather.daily.dropFirst().prefix(3).enumerated()), id: \.offset) { _, day in
-                                VStack(spacing: 1) {
-                                    Text(TimeWidgets.weekdayName(ofISODate: day.date)).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
-                                    Image(systemName: Weather.look(day.code).symbol).font(.system(size: 14)).symbolRenderingMode(.hierarchical)
-                                    Text(day.high.map { "\(Int($0.rounded()))°" } ?? "–").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                    } else {
-                        Text("Set a city in Weather").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .help(weather.temperature == nil ? "Weather: click to set your city" : "\(Weather.look(weather.code).word) in \(weather.place). Click to change the city")
-        }
-    }
-}
-
-// MARK: - Wind
-
-struct WindTile: View {
-    let compact: Bool
-    @ObservedObject var weather = Weather.shared
-
-    var body: some View {
-        WeatherPopTile {
-            TileBox {
-                if let speed = weather.windSpeed, let dir = weather.windDirection {
-                    if compact {
-                        VStack(spacing: 1) {
-                            arrow(dir, size: 20)
-                            Text("\(Int(speed.rounded()))").font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
-                            Text(weather.windUnit).font(.system(size: 8.5)).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        HStack(spacing: 10) {
-                            ZStack {
-                                Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1.2)
-                                Text("N").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary).offset(y: -19)
-                                arrow(dir, size: 24)
-                            }
-                            .frame(width: 44, height: 44)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("\(Int(speed.rounded())) \(weather.windUnit)").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
-                                Text("\(TimeWidgets.compassPoint(dir)) wind").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                                if let g = weather.windGusts { Text("Gusts \(Int(g.rounded()))").font(.system(size: 10.5)).foregroundStyle(.secondary) }
-                            }
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.horizontal, 10)
-                    }
-                } else {
-                    VStack(spacing: 2) {
-                        Image(systemName: "wind").font(.system(size: compact ? 16 : 18))
-                        Text(compact ? "Set city" : "Set a city in Weather").font(.system(size: compact ? 9 : 11, weight: .medium)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .help(helpText)
-    }
-
-    private var helpText: String {
-        guard let speed = weather.windSpeed, let dir = weather.windDirection else { return "Wind: click to set your city" }
-        var s = "Wind from the \(TimeWidgets.compassPoint(dir)) at \(Int(speed.rounded())) \(weather.windUnit)"
-        if let g = weather.windGusts { s += ", gusting to \(Int(g.rounded()))" }
-        return s
-    }
-
-    /// The reading says where the wind comes FROM; the arrow points where it blows TO, so it is turned half a circle.
-    private func arrow(_ from: Double, size: CGFloat) -> some View {
-        Image(systemName: "location.north.fill").font(.system(size: size * 0.7)).foregroundStyle(.primary)
-            .rotationEffect(.degrees(from + 180))
-    }
-}
