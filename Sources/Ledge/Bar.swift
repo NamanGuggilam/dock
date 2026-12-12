@@ -558,6 +558,8 @@ final class Bar: NSObject, NSWindowDelegate {
     static let shared = Bar()
     static let width: CGFloat = 680
     static let height: CGFloat = 640
+    /// Clear space around the glass inside the panel, so the glass's own soft edge is never cut by the window.
+    static let inset: CGFloat = 28
     private static let placeKey = "barTopLeft"
 
     private var panel: BarPanel?
@@ -593,7 +595,7 @@ final class Bar: NSObject, NSWindowDelegate {
         guard let screen = NSScreen.main else { return }
         Launcher.shared.close()
         if panel == nil {
-            let p = BarPanel(contentRect: NSRect(x: 0, y: 0, width: Bar.width, height: Bar.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let p = BarPanel(contentRect: NSRect(x: 0, y: 0, width: Bar.width + 2 * Bar.inset, height: Bar.height + 2 * Bar.inset), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isOpaque = false
             p.backgroundColor = .clear
             p.hasShadow = false
@@ -608,7 +610,7 @@ final class Bar: NSObject, NSWindowDelegate {
         model.opened(mode: mode, context: context, note: note)
         let at = Bar.topLeft(saved: UserDefaults.standard.array(forKey: Bar.placeKey) as? [Double], screens: NSScreen.screens.map(\.frame), main: screen.frame)
         closing = true  // placing it is not you dragging it
-        panel?.setFrameTopLeftPoint(at)
+        panel?.setFrameTopLeftPoint(NSPoint(x: at.x - Bar.inset, y: at.y + Bar.inset))
         closing = false
         panel?.alphaValue = 0
         // Not activating Ledge: the app you were in stays in front, so a pasted clipping lands in it.
@@ -629,7 +631,7 @@ final class Bar: NSObject, NSWindowDelegate {
 
     func windowDidMove(_ notification: Notification) {
         guard let f = panel?.frame, !closing, isOpen else { return }
-        UserDefaults.standard.set([Double(f.minX), Double(f.maxY)], forKey: Bar.placeKey)
+        UserDefaults.standard.set([Double(f.minX + Bar.inset), Double(f.maxY - Bar.inset)], forKey: Bar.placeKey)
     }
 
     /// Which of Command-1 to Command-4 a key is (nil for any other key).
@@ -744,6 +746,7 @@ struct BarView: View {
             Spacer(minLength: 0)
         }
         .frame(width: Bar.width, height: Bar.height, alignment: .top)
+        .padding(Bar.inset)
         .onAppear { typing = true }
         .onChange(of: model.session) { _, _ in typing = true }
     }
@@ -806,7 +809,6 @@ struct BarView: View {
         }
         .padding(.horizontal, 18).frame(height: 58)
         .modifier(Glassy(radius: 29))
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
     }
 
     private func list(_ items: [BarItem]) -> some View {
@@ -832,7 +834,6 @@ struct BarView: View {
             .onChange(of: model.selection) { _, i in if items.indices.contains(i) { proxy.scrollTo(items[i].id) } }
         }
         .modifier(Glassy(radius: 22))
-        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
     }
 
     private func row(_ item: BarItem, selected: Bool) -> some View {
@@ -897,6 +898,5 @@ struct BarView: View {
         }
         .padding(16)
         .modifier(Glassy(radius: 22))
-        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
     }
 }
