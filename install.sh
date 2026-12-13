@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs Ledge on a Mac: fetches the source, builds it and puts Ledge.app in ~/Applications.
-#   curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/ledge/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/dock/main/install.sh | bash
 # Needs an Apple silicon Mac and the Xcode Command Line Tools (free; no Xcode, no developer account).
 set -euo pipefail
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -14,7 +14,7 @@ if [ -d "$SRC/.git" ]; then
   git -C "$SRC" pull --ff-only
 else
   mkdir -p "$(dirname "$SRC")"
-  git clone --depth 1 https://github.com/NamanGuggilam/ledge.git "$SRC"
+  git clone --depth 1 https://github.com/NamanGuggilam/dock.git "$SRC"
 fi
 echo "Building Ledge (a few minutes the first time)..."
 "$SRC/build.sh"

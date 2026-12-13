@@ -9,7 +9,7 @@ never takes focus from the app you are in.
 On an Apple silicon Mac, paste this into Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/ledge/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/dock/main/install.sh | bash
 ```
 
 It fetches the source, builds it on your Mac (this needs Apple's free Command Line Tools; the script asks for them if they are missing) and puts Ledge in `~/Applications`. Run it again to update. Built and used on macOS 27; no developer account needed.
@@ -24,7 +24,7 @@ day plan and one command.
 | App | What it is |
 |---|---|
 | [Lumen](https://github.com/NamanGuggilam/lumen) | A browser with Spaces, a tab tree and a Liquid Glass look |
-| [Ledge](https://github.com/NamanGuggilam/ledge) | A dock with live tiles, a launcher and a morning planner |
+| [Ledge](https://github.com/NamanGuggilam/dock) | A dock with live tiles, a launcher and a morning planner |
 | [NotchPad](https://github.com/NamanGuggilam/notchpad) | Notes, tasks, a clock and a Claude terminal in the notch |
 
 ### Set up all three
@@ -32,7 +32,7 @@ day plan and one command.
 1. Install them, one after the other (paste into Terminal):
 
    ```sh
-   for app in lumen ledge notchpad; do
+   for app in lumen dock notchpad; do
      curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/$app/main/install.sh | bash
    done
    ```
