@@ -4,6 +4,82 @@ A Dock that does more. Ledge takes the place of the Mac's Dock: a Liquid Glass s
 with live tiles, your apps (and whatever else is running), your folders and the Trash. It is on every desktop and
 never takes focus from the app you are in.
 
+## Install
+
+On an Apple silicon Mac, paste this into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/ledge/main/install.sh | bash
+```
+
+It fetches the source, builds it on your Mac (this needs Apple's free Command Line Tools; the script asks for them if they are missing) and puts Ledge in `~/Applications`. Run it again to update. Built and used on macOS 27; no developer account needed.
+
+**Ledge takes the place of the Mac's Dock** while it runs (it sets the Dock to stay hidden) and gives it back when you quit Ledge. To remove it, quit Ledge and delete `~/Applications/Ledge.app`.
+
+## The three apps together
+
+This is one of three Mac apps made to work as a set. Each works on its own; together they share a focus mode, a
+day plan and one command.
+
+| App | What it is |
+|---|---|
+| [Lumen](https://github.com/NamanGuggilam/lumen) | A browser with Spaces, a tab tree and a Liquid Glass look |
+| [Ledge](https://github.com/NamanGuggilam/ledge) | A dock with live tiles, a launcher and a morning planner |
+| [NotchPad](https://github.com/NamanGuggilam/notchpad) | Notes, tasks, a clock and a Claude terminal in the notch |
+
+### Set up all three
+
+1. Install them, one after the other (paste into Terminal):
+
+   ```sh
+   for app in lumen ledge notchpad; do
+     curl -fsSL https://raw.githubusercontent.com/NamanGuggilam/$app/main/install.sh | bash
+   done
+   ```
+
+2. Let the `desk` command be found (Ledge installs it in `~/.local/bin`):
+
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+   desk status      # should print the state of Zen and today's plan
+   ```
+
+3. Make Lumen the default browser: System Settings, Desktop & Dock, Default web browser. Links opened from the
+   dock, the notch and `desk open` then land in Lumen.
+4. Optional, for the parts that use Claude (the morning planner, the dock's assistant, NotchPad's ask bar and
+   terminal): install [Claude Code](https://claude.com/claude-code) and sign in once by running `claude`.
+5. Allow what macOS asks for the first time each app needs it (Calendar and Reminders for the plan and the clock;
+   Accessibility for Ledge's window tiles).
+
+There is nothing to connect by hand: the apps find each other through two small files and macOS notifications.
+
+### What then works across them
+
+- **Zen (focus mode).** Start it anywhere: the leaf button in NotchPad, the Zen tile on the dock, Lumen's Zen
+  command, or `desk zen start "Problem set" 50`. All three follow: Lumen blocks the distracting sites and hides
+  its extras, the dock drops to the tiles you need, and NotchPad shows the task and the time left. Ending it in
+  one ends it in all. (Shared file: `~/Library/Application Support/DeskZen/state.json`.)
+- **The day plan.** Ledge asks each morning what you want to get done and builds a timed plan (this part needs
+  Claude Code). The dock's plan tile shows the current block, NotchPad announces each block as it starts, and
+  clicking that announcement starts Zen for the block and opens its pages in Lumen.
+  (Shared file: `~/Library/Application Support/Ledge/plan.json`.)
+- **One command, `desk`**, for scripts and assistants:
+
+  | Command | Does |
+  |---|---|
+  | `desk status` | Zen and the plan, in a few lines |
+  | `desk zen start [task] [minutes]`, `desk zen stop` | Focus mode in all three |
+  | `desk plan`, `desk plan change <words>` | Show today's plan; change it in plain words |
+  | `desk todo done <n>` | Tick a to-do off |
+  | `desk task add <words>`, `desk note add <words>` | Add to NotchPad's tasks and notes |
+  | `desk open <address or words>` | Open a page or a search in Lumen |
+  | `desk launcher`, `desk settings`, `desk notch [page]` | Open the dock's launcher or settings, or a NotchPad page |
+
+- **Small links.** NotchPad's "All apps" button opens Ledge's launcher; the dock's launcher can open pages in
+  Lumen; `notchpad://open/<page>` opens a NotchPad page from anywhere.
+
+Designed and directed by Naman Guggilam; the code was written with Claude Code.
+
 ## Replacing the Dock
 - macOS has no switch to remove its Dock, so Ledge keeps it out of the way: auto-hide on, with a delay so long it
   never shows (`com.apple.dock` `autohide` and `autohide-delay`). The earlier values are remembered and put back
@@ -167,3 +243,7 @@ Needs only the Xcode Command Line Tools.
 - SwiftUI's `@State` is a macro this toolchain cannot expand without full Xcode: views use `@ViewState`
   (`typealias ViewState = State`).
 - The app is ad-hoc signed. Settings are in UserDefaults (`com.naman.ledge`, key `config`).
+
+## Licence
+
+MIT. See `LICENSE`.
